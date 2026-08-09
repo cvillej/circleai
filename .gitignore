@@ -10,3 +10,6 @@ build/
 
 # Shape Up data dumps (may contain sensitive planning data)
 dumps/*.sql
+
+# Full database backups (may contain sensitive planning data)
+backup/*.sql
