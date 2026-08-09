@@ -1,6 +1,6 @@
 # Shape Up project tracking
 
-Local Postgres + Alembic schema `shapeup` + CLI for planning repomagic using [Basecamp Shape Up](https://basecamp.com/shapeup) concepts (horizons, cycles, pitches, bets, scopes, hill chart).
+Local Postgres + Alembic schema `shapeup` + CLI for planning repomagic using [Basecamp Shape Up](https://basecamp.com/shapeup) concepts (horizons, cycles, pitches, bets, scopes, hill chart). For a process overview and flow diagrams see [SHAPEUP_SDLC.md](./SHAPEUP_SDLC.md).
 
 ## Quick start
 
