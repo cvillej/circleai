@@ -1,5 +1,7 @@
 # Run from repository root so Compose reads `.env`:
 #   docker compose --env-file .env -f docker/compose.yml up -d
+name: circleai
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -21,3 +23,5 @@ services:
 
 volumes:
   circleai_pgdata:
+    external: true
+    name: docker_circleai_pgdata
