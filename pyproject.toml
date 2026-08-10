@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-settings>=2.7",
     "rich>=13.9",
     "sqlalchemy>=2.0",
+    "structlog>=24.4",
     "typer>=0.15",
 ]
 

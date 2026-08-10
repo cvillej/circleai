@@ -293,7 +293,7 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 
 ### L02 — Logging bootstrap module (`circleai.logging`)
 
-- [ ] **L02 — Logging bootstrap module**
+- [x] **L02 — Logging bootstrap module**
 
 **Goal:** Central `configure_logging()` that installs structlog + stdlib bridge, honors level/dir/stderr from settings, writes rotating JSONL under `CIRCLEAI_LOG_DIR`.
 
@@ -698,7 +698,7 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 |-------|-------|--------|
 | L00 | Freeze logging research board | **Done** |
 | L01 | Settings + `.env.example` + `logs/` hygiene | **Done** |
-| L02 | Logging bootstrap module | Pending |
+| L02 | Logging bootstrap module | **Done** |
 | L03 | Wire MCP/CLI entrypoints | Pending |
 | L04 | Compose Loki + Tempo + Grafana + Alloy | Pending |
 | L05 | OTel TracerProvider + log correlation | Pending |
