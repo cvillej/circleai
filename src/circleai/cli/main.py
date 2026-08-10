@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,9 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 issue_app = typer.Typer(help="Issue lifecycle (Postgres; orthogonal to RepoPlan).")
+hooks_app = typer.Typer(help="Git hook installation for host enforcement.")
 app.add_typer(issue_app, name="issue")
+app.add_typer(hooks_app, name="hooks")
 
 
 def _repo_option() -> Path | None:
@@ -188,6 +191,26 @@ def issue_complete_cmd(
     result = handle_issue_complete(ctx, actor=HUMAN_ACTOR, issue_id=issue_id)
     print_issue_result(result)
     _exit_on_failure(result)
+
+
+@hooks_app.command("install")
+def hooks_install_cmd(
+    repo: Path | None = _repo_option(),
+) -> None:
+    """Install CircleAI git hooks (core.hooksPath = .githooks)."""
+    root = repo or Path.cwd()
+    hooks_dir = root / ".githooks"
+    commit_msg = hooks_dir / "commit-msg"
+    if not commit_msg.is_file():
+        typer.echo(f"Missing hook script: {commit_msg}", err=True)
+        raise typer.Exit(code=1)
+    commit_msg.chmod(commit_msg.stat().st_mode | 0o111)
+    subprocess.run(
+        ["git", "config", "core.hooksPath", ".githooks"],
+        check=True,
+        cwd=root,
+    )
+    typer.echo(f"Installed CircleAI git hooks from {hooks_dir}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# CircleAI commit-msg hook — trailer and hygiene policy (C13).
+set -eu
+exec circleai-hook "$1"

@@ -677,7 +677,7 @@ flowchart LR
 
 ### C13 — Host enforcement
 
-- [ ] **C13 — Host enforcement**
+- [x] **C13 — Host enforcement**
 
 **Goal:** Shared validation library + git hook/CI companion for trailer and hygiene policy.
 
@@ -825,7 +825,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C11 — TransitionApi + stdio MCP
 - [x] C11b — Issues MCP surface
 - [x] C12 — Human CLI
-- [ ] C13 — Host enforcement
+- [x] C13 — Host enforcement
 - [ ] C14 — Contract tests
 - [ ] C15 — Agent / host docs
 - [ ] C16 — Shape Up migration (optional)

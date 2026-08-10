@@ -51,7 +51,7 @@ def verify_slice_evidence(
             continue
 
         body = _commit_body(repo_root, commit_sha)
-        trailer_id = _extract_trailer_id(body)
+        trailer_id = extract_trailer_id(body)
         if trailer_id is None:
             continue
         if trailer_id != slice_id:
@@ -74,7 +74,7 @@ def verify_slice_evidence(
     raise EvidenceError(msg)
 
 
-def _extract_trailer_id(body: str) -> str | None:
+def extract_trailer_id(body: str) -> str | None:
     match = _TRAILER_PATTERN.search(body)
     if match is None:
         return None

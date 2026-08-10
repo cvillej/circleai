@@ -24,6 +24,7 @@ dev = [
 [project.scripts]
 circleai = "circleai.cli.main:app"
 circleai-mcp = "circleai.transition_api.server:main"
+circleai-hook = "circleai.host_enforcement.entry:main"
 repomagic-shapeup = "repomagic.shapeup.cli:app"
 
 [build-system]
