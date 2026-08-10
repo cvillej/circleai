@@ -365,7 +365,7 @@ Scenario (`ScriptedMcpClient` + real git commits):
 
 ### T08 — Journey: multi-pitch lifecycle
 
-- [ ] **T08 — Journey: multi-pitch lifecycle**
+- [x] **T08 — Journey: multi-pitch lifecycle**
 
 **Goal:** Ship pitch A → queue advances → shape/bet pitch B.
 
@@ -457,5 +457,5 @@ Test investment v1 is done when **T00–T09** are checked off and:
 - [x] T05 — MCP protocol smoke suite
 - [x] T06 — Journey: golden path (ship)
 - [x] T07 — Journey: pivot path
-- [ ] T08 — Journey: multi-pitch lifecycle
+- [x] T08 — Journey: multi-pitch lifecycle
 - [ ] T09 — IssuesAuditor (Postgres)
