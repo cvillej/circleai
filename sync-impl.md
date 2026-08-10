@@ -550,7 +550,7 @@ flowchart LR
 
 ### S06 — Soft-draft mutators return bundle (stop MCP write)
 
-- [ ] **S06 — Soft-draft mutators return bundle**
+- [x] **S06 — Soft-draft mutators return bundle**
 
 **Goal:** Soft drafts mutate PG working store, return `file_bundle`, set pending_apply with `apply_mode=soft_draft`; stop calling `GitSorAdapter.write_working_tree` when flag on.
 

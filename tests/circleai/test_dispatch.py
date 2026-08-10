@@ -119,7 +119,7 @@ def _seed_slices(integrity: PlanIntegrity, slice_ids: list[str]) -> None:
             if slice_id not in bundle.plan.backlog_order:
                 bundle.plan.backlog_order.append(slice_id)
 
-    integrity.apply_soft_draft(mutate)
+    integrity.apply_soft_draft(mutate, action="test")
 
 
 def test_arm_dispatch_defaults_to_head_open_slice(temp_git_repo: Path) -> None:

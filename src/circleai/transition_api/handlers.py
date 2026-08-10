@@ -34,7 +34,7 @@ from circleai.models.approval import ApprovalDraft
 from circleai.models.enums import Actor, AdrStatus, FailFastSubtype, RejectionCode
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
 from circleai.orientation.service import orient
-from circleai.transition_api.context import TransitionContext
+from circleai.transition_api.context import TransitionContext, workspace_integrity_scope
 from circleai.transition_api.serialize import (
     adr_get_response,
     adr_list_response,
@@ -127,11 +127,33 @@ def _finalize_envelope(
     """Attach fresh WorkOrder from orient; mutators must return next WorkOrder."""
     orient_env = orient(ctx.adapter)
     if envelope.ok:
+        revision = orient_env.revision
+        dirty = orient_env.dirty
+        dirty_reason = orient_env.dirty_reason
+        if isinstance(envelope, SuccessEnvelope) and envelope.pending_apply:
+            revision = envelope.revision
+            dirty = envelope.dirty
+            dirty_reason = envelope.dirty_reason
+        apply_updates: dict[str, Any] = {}
+        if isinstance(envelope, SuccessEnvelope):
+            if envelope.file_bundle is not None:
+                apply_updates["file_bundle"] = envelope.file_bundle
+            if envelope.bundle_hash is not None:
+                apply_updates["bundle_hash"] = envelope.bundle_hash
+            if envelope.apply_mode is not None:
+                apply_updates["apply_mode"] = envelope.apply_mode
+            if envelope.pending_apply:
+                apply_updates["pending_apply"] = True
+            if envelope.commit_reminder is not None:
+                apply_updates["commit_reminder"] = envelope.commit_reminder
+            if envelope.suggested_commit_message is not None:
+                apply_updates["suggested_commit_message"] = envelope.suggested_commit_message
         return SuccessEnvelope(
-            revision=orient_env.revision,
-            dirty=orient_env.dirty,
-            dirty_reason=orient_env.dirty_reason,
+            revision=revision,
+            dirty=dirty,
+            dirty_reason=dirty_reason,
             work_order=orient_env.work_order,
+            **apply_updates,
         )
     updates: dict[str, Any] = {}
     if envelope.work_order is None:
@@ -355,13 +377,14 @@ def handle_pitch_upsert(
     if err is not None:
         return err
     pitch_fields = PitchFields.model_validate(fields or {})
-    result = pitch_upsert(
-        ctx.integrity,
-        pitch_id=pitch_id,
-        queue_position=queue_position,
-        fields=pitch_fields,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = pitch_upsert(
+            integrity,
+            pitch_id=pitch_id,
+            queue_position=queue_position,
+            fields=pitch_fields,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -396,12 +419,13 @@ def handle_pitch_reorder(
     parsed_actor, err = _parse_actor(ctx, actor)
     if err is not None:
         return err
-    result = pitch_reorder(
-        ctx.integrity,
-        ordered_ids=ordered_ids,
-        expected_revision=expected_revision,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = pitch_reorder(
+            integrity,
+            ordered_ids=ordered_ids,
+            expected_revision=expected_revision,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -417,13 +441,14 @@ def handle_patch_pitch(
     parsed_actor, err = _parse_actor(ctx, actor)
     if err is not None:
         return err
-    result = patch_pitch(
-        ctx.integrity,
-        pitch_id=pitch_id,
-        field=field,
-        value=value,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = patch_pitch(
+            integrity,
+            pitch_id=pitch_id,
+            field=field,
+            value=value,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -448,14 +473,15 @@ def handle_backlog_upsert(
             done_when=item.get("done_when", ""),
             path_hints=item.get("path_hints", []),
         )
-    result = backlog_upsert(
-        ctx.integrity,
-        slices=slice_defs,
-        backlog_order=backlog_order,
-        gap_fill=gap_fill,
-        expected_revision=expected_revision,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = backlog_upsert(
+            integrity,
+            slices=slice_defs,
+            backlog_order=backlog_order,
+            gap_fill=gap_fill,
+            expected_revision=expected_revision,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 

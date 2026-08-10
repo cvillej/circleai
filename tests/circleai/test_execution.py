@@ -481,7 +481,7 @@ def test_reclaim_after_expiry_without_rearm(temp_git_repo: Path) -> None:
             expires_at=expired_at,
         )
 
-    integrity.apply_soft_draft(expire_claim)
+    integrity.apply_soft_draft(expire_claim, action="test")
     revision = integrity._load_bundle().manifest.revision
 
     result = start_slice(
@@ -564,7 +564,7 @@ def test_cut_leftovers_mark_unfinished_cut(temp_git_repo: Path) -> None:
             evidence_sha="abc",
         )
 
-    integrity.apply_soft_draft(mark_done)
+    integrity.apply_soft_draft(mark_done, action="test")
 
     propose_gate(
         integrity,

@@ -55,7 +55,8 @@ def test_soft_draft_sets_draft_local_without_revision_bump(temp_git_repo: Path) 
                     problem="Draft pitch",
                 )
             }
-        )
+        ),
+        action="test",
     )
 
     assert result.ok is True

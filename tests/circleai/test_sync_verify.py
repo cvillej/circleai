@@ -237,7 +237,8 @@ def test_plan_integrity_flag_off_unchanged_without_store(temp_git_repo: Path) ->
                     problem="Draft pitch",
                 )
             }
-        )
+        ),
+        action="test",
     )
 
     assert result.ok is True
@@ -267,7 +268,8 @@ def test_plan_integrity_flag_off_ignores_pending_without_env(
                     problem="Another pitch",
                 )
             }
-        )
+        ),
+        action="test",
     )
 
     assert result.ok is True
@@ -300,7 +302,8 @@ def test_plan_integrity_hook_blocks_mutator_on_failed_verify(
                     problem="Blocked by verify",
                 )
             }
-        )
+        ),
+        action="test",
     )
 
     assert result.ok is False

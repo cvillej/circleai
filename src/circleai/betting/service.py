@@ -119,7 +119,7 @@ def pitch_upsert(
             insert_pitch_at_position(bundle, pitch_id, position=queue_position)
         assert_at_most_one_active(bundle.plan)
 
-    return integrity.apply_soft_draft(mutate, actor=actor)
+    return integrity.apply_soft_draft(mutate, action="pitch_upsert", actor=actor)
 
 
 def pitch_reorder(
@@ -171,7 +171,7 @@ def pitch_reorder(
             actor=actor,
         )
 
-    return integrity.apply_soft_draft(mutate, actor=actor)
+    return integrity.apply_soft_draft(mutate, action="pitch_reorder", actor=actor)
 
 
 def _preview_next_bet_change(
@@ -253,7 +253,7 @@ def patch_pitch(
             setattr(pitch, field, value)
         sync_pitch_to_bundle(bundle, pitch_id, pitch)
 
-    return integrity.apply_soft_draft(mutate, actor=actor)
+    return integrity.apply_soft_draft(mutate, action="patch_pitch", actor=actor)
 
 
 class ReplanBetFields(BaseModel):

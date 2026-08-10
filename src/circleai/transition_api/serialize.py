@@ -28,6 +28,21 @@ def envelope_to_dict(envelope: SuccessEnvelope | RejectionEnvelope) -> dict[str,
         ),
         "work_order": work_order_to_dict(envelope.work_order),
     }
+    if isinstance(envelope, SuccessEnvelope):
+        if envelope.file_bundle is not None:
+            payload["file_bundle"] = [
+                entry.model_dump(mode="json") for entry in envelope.file_bundle
+            ]
+        if envelope.bundle_hash is not None:
+            payload["bundle_hash"] = envelope.bundle_hash
+        if envelope.apply_mode is not None:
+            payload["apply_mode"] = envelope.apply_mode.value
+        if envelope.pending_apply:
+            payload["pending_apply"] = True
+        if envelope.commit_reminder is not None:
+            payload["commit_reminder"] = envelope.commit_reminder
+        if envelope.suggested_commit_message is not None:
+            payload["suggested_commit_message"] = envelope.suggested_commit_message
     if isinstance(envelope, RejectionEnvelope):
         payload["code"] = envelope.code.value
         payload["message"] = envelope.message

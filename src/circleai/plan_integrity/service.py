@@ -13,8 +13,11 @@ from circleai.models.enums import Actor, DirtyReason, DirtyState, RejectionCode
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
 from circleai.models.plan import Plan
 from circleai.models.serde import load_manifest, load_plan
+from circleai.models.sync import ApplyMode
 from circleai.plan_integrity.dirty import stub_work_order, transitions_blocked
 from circleai.process_memory import record_escape_hatch_repair
+from circleai.workspace.bundle import build_apply_envelope_fields
+from circleai.workspace.hydrate import persist_bundle
 from circleai.workspace.verify import VerifyStatus, agent_apply_enabled, verify_pending_apply
 
 if TYPE_CHECKING:
@@ -39,6 +42,7 @@ class PlanIntegrity:
         self,
         mutate: MutateCallback,
         *,
+        action: str,
         actor: Actor | None = None,
     ) -> SuccessEnvelope | RejectionEnvelope:
         """Apply a soft draft write without SOR commit or revision bump."""
@@ -61,6 +65,42 @@ class PlanIntegrity:
         bundle.plan.dirty = DirtyState.DRAFT_LOCAL
         bundle.plan.dirty_reason = None
         bundle.plan.recovery = None
+
+        if agent_apply_enabled() and self._workspace_store is not None:
+            repo_root = self._adapter.root
+            workspace_id = persist_bundle(self._workspace_store, repo_root, bundle)
+            fields = build_apply_envelope_fields(
+                bundle,
+                action,
+                ApplyMode.SOFT_DRAFT,
+                repo_root=repo_root,
+            )
+            file_bundle = fields["file_bundle"]
+            self._workspace_store.set_pending_apply(
+                workspace_id,
+                bundle_hash=fields["bundle_hash"],
+                apply_mode=ApplyMode.SOFT_DRAFT.value,
+                action=action,
+                expected_revision_after=bundle.manifest.revision,
+                suggested_commit_message=None,
+                files=[
+                    {"path": entry.path, "content": entry.content, "sha256": entry.sha256}
+                    for entry in file_bundle
+                ],
+            )
+            return SuccessEnvelope(
+                revision=bundle.manifest.revision,
+                dirty=bundle.plan.dirty,
+                dirty_reason=bundle.plan.dirty_reason,
+                work_order=None,
+                file_bundle=file_bundle,
+                bundle_hash=fields["bundle_hash"],
+                apply_mode=ApplyMode.SOFT_DRAFT,
+                pending_apply=True,
+                commit_reminder=fields["commit_reminder"],
+                suggested_commit_message=fields["suggested_commit_message"],
+            )
+
         self._adapter.write_working_tree(bundle)
         return self._success(bundle)
 

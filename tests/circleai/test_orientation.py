@@ -116,7 +116,7 @@ def _seed_backlog(integrity: PlanIntegrity, slice_ids: list[str] | None = None) 
             if slice_id not in bundle.plan.backlog_order:
                 bundle.plan.backlog_order.append(slice_id)
 
-    integrity.apply_soft_draft(mutate)
+    integrity.apply_soft_draft(mutate, action="test")
 
 
 def _arm(integrity: PlanIntegrity, revision: int) -> int:
@@ -198,7 +198,7 @@ def test_orient_draft_local_falls_through_to_idle(temp_git_repo: Path) -> None:
             problem="Done",
         )
 
-    integrity.apply_soft_draft(mutate)
+    integrity.apply_soft_draft(mutate, action="test")
 
     work_order = _work_order(temp_git_repo)
     assert work_order.action == WorkOrderAction.IDLE
@@ -228,7 +228,7 @@ def test_orient_expired_claim_reclaim_or_abandon(temp_git_repo: Path) -> None:
             expires_at=expired_at,
         )
 
-    integrity.apply_soft_draft(expire_claim)
+    integrity.apply_soft_draft(expire_claim, action="test")
 
     work_order = _work_order(temp_git_repo, now=datetime.now(tz=UTC))
     assert work_order.action == WorkOrderAction.RECLAIM_OR_ABANDON
@@ -309,7 +309,7 @@ def test_orient_empty_backlog_actions(
     def mutate(bundle) -> None:
         after_complete_or_release(bundle.plan, empty_judgment=judgment)
 
-    integrity.apply_soft_draft(mutate)
+    integrity.apply_soft_draft(mutate, action="test")
 
     work_order = _work_order(temp_git_repo)
     assert work_order.action == expected_action
@@ -361,7 +361,7 @@ def test_orient_queue_head_intent_pitch_mark_shaped(temp_git_repo: Path) -> None
             problem="Draft problem",
         )
 
-    integrity.apply_soft_draft(mutate)
+    integrity.apply_soft_draft(mutate, action="test")
 
     work_order = _work_order(temp_git_repo)
     assert work_order.action == WorkOrderAction.PITCH_MARK_SHAPED
@@ -379,7 +379,7 @@ def test_orient_idle_when_no_actionable_work(temp_git_repo: Path) -> None:
             problem="Done",
         )
 
-    integrity.apply_soft_draft(mutate)
+    integrity.apply_soft_draft(mutate, action="test")
 
     work_order = _work_order(temp_git_repo)
     assert work_order.action == WorkOrderAction.IDLE

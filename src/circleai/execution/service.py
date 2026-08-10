@@ -203,7 +203,7 @@ def backlog_upsert(
             actor=resolved_actor,
         )
 
-    return integrity.apply_soft_draft(mutate, actor=resolved_actor)
+    return integrity.apply_soft_draft(mutate, action="backlog_upsert", actor=resolved_actor)
 
 
 def start_slice(

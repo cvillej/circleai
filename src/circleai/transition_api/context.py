@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from circleai.config import CircleAISettings, get_settings, load_settings
 from circleai.git_sor.adapter import GitSorAdapter
+from circleai.issues.db import session_scope
 from circleai.plan_integrity import PlanIntegrity
+from circleai.workspace.store import WorkspaceStore
+from circleai.workspace.verify import agent_apply_enabled
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +36,19 @@ class TransitionContext:
     @classmethod
     def from_settings(cls, settings: CircleAISettings) -> TransitionContext:
         return cls.from_repo(settings=settings)
+
+
+@contextmanager
+def workspace_integrity_scope(
+    ctx: TransitionContext,
+) -> Generator[PlanIntegrity, None, None]:
+    """Yield PlanIntegrity with PG working store when agent-apply and DB are configured."""
+    settings = get_settings()
+    if agent_apply_enabled() and settings.database_url is not None:
+        with session_scope(settings.database_url) as session:
+            yield PlanIntegrity(ctx.adapter, workspace_store=WorkspaceStore(session))
+    else:
+        yield ctx.integrity
 
 
 def create_context(

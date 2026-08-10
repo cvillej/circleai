@@ -314,7 +314,7 @@ def test_contract_empty_backlog_typed_outcomes(
     def mutate(bundle) -> None:
         after_complete_or_release(bundle.plan, empty_judgment=judgment)
 
-    context.integrity.apply_soft_draft(mutate)
+    context.integrity.apply_soft_draft(mutate, action="test")
 
     orient_result = handle_orient(context)
     assert orient_result["ok"] is True
@@ -408,7 +408,7 @@ def test_contract_replan_bet_supersedes_unfinished_completed_immutable(temp_git_
             evidence_sha="abc123",
         )
 
-    context.integrity.apply_soft_draft(mark_done)
+    context.integrity.apply_soft_draft(mark_done, action="test")
 
     result = replan_bet(
         context.integrity,
@@ -591,7 +591,7 @@ def test_contract_expired_lease_reclaim_or_abandon_without_rearm(temp_git_repo: 
             expires_at=expired_at,
         )
 
-    context.integrity.apply_soft_draft(expire_claim)
+    context.integrity.apply_soft_draft(expire_claim, action="test")
 
     orient_result = handle_orient(context)
     assert orient_result["work_order"]["action"] == WorkOrderAction.RECLAIM_OR_ABANDON.value
@@ -649,7 +649,7 @@ def test_contract_cut_leftovers_mark_unfinished(temp_git_repo: Path) -> None:
             evidence_sha="abc123",
         )
 
-    context.integrity.apply_soft_draft(mark_done)
+    context.integrity.apply_soft_draft(mark_done, action="test")
     revision = context.integrity._load_bundle().manifest.revision
     cut_propose = handle_propose_gate(
         context,
