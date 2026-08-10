@@ -79,16 +79,19 @@ uv run circleai issue complete <uuid>
 
 ## MCP setup
 
-Stdio server, one instance per git working tree, cwd = repo root:
+See [install-configure-use.md](install-configure-use.md) for install, Cursor MCP wiring, the human path, first-use walkthrough, and automated testing research.
+
+Quick reference: stdio server, one instance per git working tree; `cwd` is the **target repo under control**, not CircleAI source code.
 
 ```bash
 uv run circleai-mcp
 ```
 
-Example Cursor config: [examples/mcp.cursor.json](examples/mcp.cursor.json). Replace `cwd` with your repo's absolute path.
+Example Cursor config: [examples/mcp.cursor.json](examples/mcp.cursor.json).
 
 ## Further reading
 
+- [install-configure-use.md](install-configure-use.md) — install, configure, first use, MCP testing
 - [circleai-sdlc.md](circleai-sdlc.md) — transition tables and WorkOrder priority
 - [design/infra.md](design/infra.md) — stack and developer loop
 - [../README.md](../README.md) — quick start

@@ -38,7 +38,7 @@ Run stdio MCP from the **git repo root**:
 uv run circleai-mcp
 ```
 
-Configure your IDE to launch that command with cwd set to the repo root. Example for Cursor: [docs/examples/mcp.cursor.json](docs/examples/mcp.cursor.json).
+Full setup walkthrough: [docs/install-configure-use.md](docs/install-configure-use.md). Example Cursor config: [docs/examples/mcp.cursor.json](docs/examples/mcp.cursor.json).
 
 Agents MUST follow [docs/agent-circleai.md](docs/agent-circleai.md): `orient` before product work; never call human-only edges (`arm_dispatch`, `resolve_gate`, `issue_accept`, `issue_complete`).
 
@@ -67,6 +67,8 @@ Issues are orthogonal to bet/slice dispatch. Agents file issues via MCP; humans 
 
 ## Docs
 
+- [docs/install-configure-use.md](docs/install-configure-use.md) — install, Cursor MCP, first-use walkthrough, testing research
+- [test-impl.md](test-impl.md) — phased test implementation work board (auditors, MCP journeys)
 - [docs/circleai-sdlc.md](docs/circleai-sdlc.md) — state machines, WorkOrder priority, transition catalog
 - [docs/agent-circleai.md](docs/agent-circleai.md) — agent and host rules
 - [docs/design/infra.md](docs/design/infra.md) — stack and developer loop
