@@ -1,6 +1,6 @@
 """Kind-specific Approval resolve effects on Pitch/Dispatch (C06).
 
-Slice leftover supersede/cut rules are stubbed until C08 (Execution).
+Slice leftover supersede/cut rules live in Execution (C08).
 ADR file writes are deferred until C09 (Knowledge).
 """
 
@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 from circleai.betting.sync import assert_at_most_one_active, sync_pitch_to_bundle
 from circleai.consent.errors import ConsentGuardError
+from circleai.execution.leftovers import apply_cut_leftovers, apply_ship_leftovers
 from circleai.git_sor.bundle import RepoPlanBundle
 from circleai.models.approval import Approval
 from circleai.models.enums import (
@@ -20,16 +21,6 @@ from circleai.models.enums import (
     PitchState,
 )
 from circleai.models.plan import BetMetadata
-
-
-def apply_slice_leftovers_stub(
-    bundle: RepoPlanBundle,
-    *,
-    pitch_id: str,
-    resolution: str,
-) -> None:
-    """No-op stub for ship/cut slice leftover rules (C08)."""
-    _ = bundle, pitch_id, resolution
 
 
 def apply_bet_resolve(
@@ -90,10 +81,10 @@ def apply_ship_cut_resolve(
     now = datetime.now(tz=UTC)
     if approval.kind == ApprovalKind.SHIP:
         pitch.state = PitchState.SHIPPED
-        apply_slice_leftovers_stub(bundle, pitch_id=pitch_id, resolution="supersede")
+        apply_ship_leftovers(bundle)
     elif approval.kind == ApprovalKind.CUT:
         pitch.state = PitchState.CUT
-        apply_slice_leftovers_stub(bundle, pitch_id=pitch_id, resolution="cut")
+        apply_cut_leftovers(bundle)
     else:
         msg = f"expected ship or cut kind; got {approval.kind.value}"
         raise ConsentGuardError(msg)

@@ -26,6 +26,7 @@ from circleai.models.enums import Actor, DispatchState, PitchState, RejectionCod
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
 from circleai.models.plan import Pitch, Plan
 from circleai.plan_integrity import PlanIntegrity
+from circleai.execution.leftovers import supersede_unfinished_slices
 from circleai.process_memory import record_pitch_reorder_next_bet, record_replan_bet
 
 
@@ -304,7 +305,9 @@ def replan_bet(
         sync_pitch_to_bundle(bundle, pitch_id, pitch)
         bundle.plan.dispatch.state = DispatchState.AWAIT_DISPATCH
         bundle.plan.dispatch.armed_slice_id = None
-        # Slice supersede and backlog rebuild deferred to C08.
+        supersede_unfinished_slices(bundle.plan)
+        if bundle.plan.session_claim is not None:
+            bundle.plan.session_claim = None
         record_replan_bet(
             bundle,
             body=f"Replan bet for pitch {pitch_id}",

@@ -483,7 +483,7 @@ flowchart LR
 
 ### C08 — Execution
 
-- [ ] **C08 — Execution**
+- [x] **C08 — Execution**
 
 **Goal:** Slice backlog, SessionClaim, start/complete/fail_fast/unblock with Policy A evidence rules.
 
@@ -819,7 +819,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C05 — Betting
 - [x] C06 — Consent
 - [x] C07 — Dispatch
-- [ ] C08 — Execution
+- [x] C08 — Execution
 - [ ] C09 — Knowledge
 - [ ] C10 — Orientation
 - [ ] C11 — TransitionApi + stdio MCP
