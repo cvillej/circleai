@@ -8,6 +8,7 @@ from typing import Any
 
 from circleai.betting.eligibility import deps_shipped, head_eligible_shaped_pitch_id
 from circleai.betting.sync import active_pitch_id
+from circleai.consent.bundle_sync import sync_approval_to_bundle
 from circleai.consent.effects import apply_adr_resolve, apply_bet_resolve, apply_ship_cut_resolve
 from circleai.consent.errors import ConsentGuardError
 from circleai.consent.guards import (
@@ -90,13 +91,6 @@ def _reject_guard(
         dirty=bundle.plan.dirty,
         dirty_reason=bundle.plan.dirty_reason,
     )
-
-
-def sync_approval_to_bundle(bundle: RepoPlanBundle, approval: Approval) -> None:
-    """Dual-write an Approval into ``bundle.approvals`` and ``plan.approvals_index``."""
-    bundle.approvals[approval.id] = approval
-    if approval.id not in bundle.plan.approvals_index:
-        bundle.plan.approvals_index.append(approval.id)
 
 
 def _validate_bet_propose(

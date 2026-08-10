@@ -9,7 +9,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 from circleai.config import get_settings
-from circleai.consent.service import sync_approval_to_bundle
+from circleai.consent.bundle_sync import sync_approval_to_bundle
 from circleai.dispatch import EmptyBacklogJudgment, after_complete_or_release
 from circleai.dispatch.guards import assert_start_requires_arm
 from circleai.execution.errors import EvidenceError, ExecutionGuardError
