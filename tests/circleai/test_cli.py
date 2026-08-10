@@ -65,11 +65,18 @@ def test_arm_dispatch_via_cli(
             str(temp_git_repo),
             "--expected-revision",
             str(revision),
+            "--apply-bundle",
         ],
     )
 
     assert result.exit_code == 0
-    assert WorkOrderAction.START_SLICE.value in result.stdout
+    assert "Applied" in result.stdout
+    reloaded = ctx.integrity._load_bundle()
+    assert reloaded.plan.dispatch.state == DispatchState.DISPATCH_ARMED
+
+    orient_result = runner.invoke(app, ["orient", "--repo", str(temp_git_repo)])
+    assert orient_result.exit_code == 0
+    assert WorkOrderAction.START_SLICE.value in orient_result.stdout
 
 
 def test_issue_accept_via_cli(
@@ -170,6 +177,8 @@ def test_resolve_gate_no_apply_bundle_skips_write(
     workspace_store: WorkspaceStore,
 ) -> None:
     from circleai.betting import pitch_mark_shaped, pitch_upsert
+
+    ctx = seed_sor(temp_git_repo, workspace_store)
     finish(
         temp_git_repo,
         workspace_store,

@@ -930,7 +930,7 @@ flowchart LR
 
 ### S11e — Sync, journey, and CLI test migrate
 
-- [ ] **S11e — Sync journey CLI migrate**
+- [x] **S11e — Sync journey CLI migrate**
 
 **Goal:** Scenario, journey, CLI, and MCP-wire tests use store + `finish_envelope` (or CLI `--apply-bundle`); remove production-style MCP write seeding.
 

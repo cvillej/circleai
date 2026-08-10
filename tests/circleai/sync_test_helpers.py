@@ -57,6 +57,7 @@ def finish_envelope(
             message = envelope.get("suggested_commit_message")
             if message:
                 _commit_circleai(repo, message)
+        store.commit()
         return
 
     if not envelope.ok:
@@ -67,6 +68,7 @@ def finish_envelope(
     assert outcome.status in {VerifyStatus.CLEARED, VerifyStatus.NOOP}
     if envelope.apply_mode == ApplyMode.DURABLE_TRANSITION and envelope.suggested_commit_message:
         _commit_circleai(repo, envelope.suggested_commit_message)
+    store.commit()
 
 
 def finish_mutator(

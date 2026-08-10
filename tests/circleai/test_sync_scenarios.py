@@ -35,12 +35,12 @@ from circleai.models.sync import ApplyMode
 from circleai.orientation.service import orient
 from circleai.plan_integrity import PlanIntegrity
 from circleai.transition_api.handlers import handle_issue_create, handle_issue_list
-from circleai.transition_api.context import TransitionContext
 from circleai.workspace.apply import apply_envelope_file_bundle
 from circleai.workspace.store import WorkspaceStore
 from circleai.workspace.verify import VerifyStatus, verify_pending_apply
 
 from sync_test_helpers import (
+    finish_envelope,
     integrity_with_store,
     seed_shaped_pitch as seed_shaped_pitch_integrity,
     seed_sor as seed_sor_integrity,
@@ -94,20 +94,6 @@ def _commit_circleai(repo: Path, message: str) -> str:
     return result.stdout.strip()
 
 
-def _seed_sor_legacy(repo: Path, workspace_store: WorkspaceStore) -> PlanIntegrity:
-    integrity = seed_sor_integrity(repo, workspace_store)
-    return integrity
-
-
-def _seed_shaped_pitch_legacy(
-    repo: Path,
-    workspace_store: WorkspaceStore,
-    integrity: PlanIntegrity,
-    pitch_id: str = "p1",
-) -> int:
-    return seed_shaped_pitch_integrity(repo, workspace_store, integrity, pitch_id)
-
-
 def _integrity_with_store(
     repo: Path,
     workspace_store: WorkspaceStore,
@@ -149,8 +135,7 @@ def test_t1_soft_draft_apply_orient_clears_pending(
     assert isinstance(result, SuccessEnvelope)
     assert result.apply_mode == ApplyMode.SOFT_DRAFT
 
-    apply_envelope_file_bundle(temp_git_repo, result)
-    assert verify_pending_apply(temp_git_repo, workspace_store).status == VerifyStatus.CLEARED
+    finish_envelope(temp_git_repo, workspace_store, result)
 
     envelope = orient(temp_git_repo, workspace_store=workspace_store)
     assert envelope.dirty == DirtyState.DRAFT_LOCAL
@@ -199,10 +184,14 @@ def test_t3_durable_full_apply_commit_orient_clean(
     assert result.commit_reminder is not None
     assert result.suggested_commit_message is not None
 
-    apply_envelope_file_bundle(temp_git_repo, result)
-    assert verify_pending_apply(temp_git_repo, workspace_store).status == VerifyStatus.CLEARED
-
-    head_sha = _commit_circleai(temp_git_repo, result.suggested_commit_message)
+    finish_envelope(temp_git_repo, workspace_store, result)
+    head_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=temp_git_repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
     envelope = orient(temp_git_repo, workspace_store=workspace_store)
 
     assert envelope.dirty == DirtyState.CLEAN
@@ -278,8 +267,8 @@ def test_t6_pg_empty_repo_populated_orient_hydrates(
     temp_git_repo: Path,
     db_session: Session,
 ) -> None:
-    legacy = _seed_sor_legacy(temp_git_repo, workspace_store)
-    revision = _seed_shaped_pitch_legacy(temp_git_repo, workspace_store, legacy)
+    integrity = seed_sor_integrity(temp_git_repo, workspace_store)
+    revision = seed_shaped_pitch_integrity(temp_git_repo, workspace_store, integrity)
     workspace_store.hydrate_from_repo(temp_git_repo)
     before = orient(temp_git_repo, workspace_store=workspace_store)
 
@@ -308,8 +297,8 @@ def test_t7_pg_stale_repo_wins_rehydrate(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
 ) -> None:
-    legacy = _seed_sor_legacy(temp_git_repo, workspace_store)
-    revision = _seed_shaped_pitch_legacy(temp_git_repo, workspace_store, legacy)
+    integrity = seed_sor_integrity(temp_git_repo, workspace_store)
+    revision = seed_shaped_pitch_integrity(temp_git_repo, workspace_store, integrity)
     workspace_store.hydrate_from_repo(temp_git_repo)
     workspace = workspace_store.get_or_create_workspace(temp_git_repo)
     workspace_store.upsert_manifest(
@@ -331,12 +320,12 @@ def test_t8_adr_approve_bundle_atomicity(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
 ) -> None:
-    legacy = _seed_sor_legacy(temp_git_repo, workspace_store)
-    revision = legacy._load_bundle().manifest.revision
-    integrity = _integrity_with_store(temp_git_repo, workspace_store)
+    integrity = seed_sor_integrity(temp_git_repo, workspace_store)
+    revision = integrity._load_bundle().manifest.revision
+    store_integrity = _integrity_with_store(temp_git_repo, workspace_store)
 
     proposed = propose_gate(
-        integrity,
+        store_integrity,
         kind=ApprovalKind.ADR_CREATE,
         expected_revision=revision,
         actor=Actor.AGENT,
@@ -348,12 +337,10 @@ def test_t8_adr_approve_bundle_atomicity(
     )
     assert proposed.ok is True
     assert isinstance(proposed, SuccessEnvelope)
-    apply_envelope_file_bundle(temp_git_repo, proposed)
-    _commit_circleai(temp_git_repo, proposed.suggested_commit_message or "circleai: propose_gate [1]")
-    verify_pending_apply(temp_git_repo, workspace_store)
+    finish_envelope(temp_git_repo, workspace_store, proposed)
 
     approved = resolve_gate(
-        integrity,
+        store_integrity,
         approval_id="adr-1",
         resolution=GateResolution.APPROVE,
         expected_revision=proposed.revision,
@@ -376,8 +363,7 @@ def test_t8_adr_approve_bundle_atomicity(
     assert failed.status == VerifyStatus.FAILED
     assert not adr_path(temp_git_repo, "adr-1").exists()
 
-    apply_envelope_file_bundle(temp_git_repo, approved)
-    assert verify_pending_apply(temp_git_repo, workspace_store).status == VerifyStatus.CLEARED
+    finish_envelope(temp_git_repo, workspace_store, approved)
     assert adr_path(temp_git_repo, "adr-1").exists()
 
 
@@ -406,7 +392,6 @@ def test_t10_cli_human_mutators_apply_bundle(
     temp_git_repo: Path,
     workspace_store: WorkspaceStore,
     db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ctx = seed_sor(temp_git_repo, workspace_store)
     revision = seed_shaped_pitch(ctx, workspace_store)
@@ -431,7 +416,7 @@ def test_t10_cli_human_mutators_apply_bundle(
     assert "Applied" in resolve_result.stdout
     assert "commit_reminder" in resolve_result.stdout.lower() or "git add .circleai" in resolve_result.stdout
 
-    reloaded = TransitionContext.from_repo(temp_git_repo).integrity._load_bundle()
+    reloaded = ctx.integrity._load_bundle()
     assert reloaded.plan.pitches["p1"].state == PitchState.ACTIVE
     _commit_circleai(
         temp_git_repo,
@@ -442,8 +427,8 @@ def test_t10_cli_human_mutators_apply_bundle(
     workspace_store.hydrate_from_repo(temp_git_repo)
     db_session.commit()
 
-    seed_backlog(TransitionContext.from_repo(temp_git_repo), workspace_store)
-    revision = TransitionContext.from_repo(temp_git_repo).integrity._load_bundle().manifest.revision
+    seed_backlog(ctx, workspace_store)
+    revision = ctx.integrity._load_bundle().manifest.revision
 
     arm_result = runner.invoke(
         app,
@@ -459,14 +444,13 @@ def test_t10_cli_human_mutators_apply_bundle(
     assert arm_result.exit_code == 0, arm_result.stdout
     assert "Applied" in arm_result.stdout
     assert "pending_apply" in arm_result.stdout.lower() or "commit_reminder" in arm_result.stdout.lower()
-    reloaded = TransitionContext.from_repo(temp_git_repo).integrity._load_bundle()
+    reloaded = ctx.integrity._load_bundle()
     assert reloaded.plan.dispatch.state == DispatchState.DISPATCH_ARMED
 
 
 def test_t11_product_and_sor_commits_separate_under_agent_apply(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     context = seed_sor(temp_git_repo, workspace_store)
     revision = seed_active_pitch(context, workspace_store)
@@ -477,8 +461,7 @@ def test_t11_product_and_sor_commits_separate_under_agent_apply(
 
     arm_result = arm_dispatch(integrity, actor=Actor.HUMAN, expected_revision=revision)
     assert isinstance(arm_result, SuccessEnvelope)
-    apply_envelope_file_bundle(temp_git_repo, arm_result)
-    _commit_circleai(temp_git_repo, arm_result.suggested_commit_message or "circleai: arm_dispatch")
+    finish_envelope(temp_git_repo, workspace_store, arm_result)
     revision = arm_result.revision
 
     started = start_slice(
@@ -489,8 +472,7 @@ def test_t11_product_and_sor_commits_separate_under_agent_apply(
         actor=Actor.AGENT,
     )
     assert isinstance(started, SuccessEnvelope)
-    apply_envelope_file_bundle(temp_git_repo, started)
-    _commit_circleai(temp_git_repo, started.suggested_commit_message or "circleai: start_slice")
+    finish_envelope(temp_git_repo, workspace_store, started)
     revision = started.revision
 
     no_product = complete_slice(
@@ -516,8 +498,7 @@ def test_t11_product_and_sor_commits_separate_under_agent_apply(
     assert completed.pending_apply is True
     assert GitSorAdapter(temp_git_repo).load().plan.slices["s1"].state == SliceState.CLAIMED
 
-    apply_envelope_file_bundle(temp_git_repo, completed)
-    _commit_circleai(temp_git_repo, completed.suggested_commit_message or "circleai: complete_slice")
+    finish_envelope(temp_git_repo, workspace_store, completed)
     assert GitSorAdapter(temp_git_repo).load().plan.slices["s1"].state == SliceState.DONE
     assert_separate_product_and_sor_commits(
         temp_git_repo,
@@ -542,9 +523,7 @@ def test_t12_mcp_crash_recovery_pending_apply_survives_restart(
     warnings = envelope.work_order.warnings or []
     assert any("pending_apply:" in warning for warning in warnings)
 
-    apply_envelope_file_bundle(temp_git_repo, result)
-    outcome = verify_pending_apply(temp_git_repo, workspace_store)
-    assert outcome.status == VerifyStatus.CLEARED
+    finish_envelope(temp_git_repo, workspace_store, result)
     assert workspace_store.get_pending_apply(workspace.id) is None
 
     after = orient(temp_git_repo, workspace_store=workspace_store)

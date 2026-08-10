@@ -39,13 +39,13 @@ async def _run_golden_path_ship(repo: Path, store: WorkspaceStore) -> tuple[int,
                     fields=full_pitch_fields().model_dump(),
                 )
             )
-            finish_mutator_result(repo, upsert)
+            finish_mutator_result(repo, store, upsert)
             revision = upsert["revision"]
 
             shaped = ScriptedMcpClient.assert_ok(
                 await client.pitch_mark_shaped(revision, "p1")
             )
-            finish_mutator_result(repo, shaped)
+            finish_mutator_result(repo, store, shaped)
             revision = shaped["revision"]
 
             backlog = ScriptedMcpClient.assert_ok(
@@ -55,7 +55,7 @@ async def _run_golden_path_ship(repo: Path, store: WorkspaceStore) -> tuple[int,
                     expected_revision=revision,
                 )
             )
-            finish_mutator_result(repo, backlog)
+            finish_mutator_result(repo, store, backlog)
             revision = backlog["revision"]
 
             bet_proposed = ScriptedMcpClient.assert_ok(
@@ -66,14 +66,14 @@ async def _run_golden_path_ship(repo: Path, store: WorkspaceStore) -> tuple[int,
                     target_pitch_id="p1",
                 )
             )
-            finish_mutator_result(repo, bet_proposed)
+            finish_mutator_result(repo, store, bet_proposed)
             revision = bet_proposed["revision"]
 
         with client.as_human():
             bet_resolved = ScriptedMcpClient.assert_ok(
                 await client.resolve_gate(revision, "bet-1", "approve")
             )
-            finish_mutator_result(repo, bet_resolved)
+            finish_mutator_result(repo, store, bet_resolved)
             revision = bet_resolved["revision"]
 
         for slice_id in SLICE_IDS:
@@ -81,14 +81,14 @@ async def _run_golden_path_ship(repo: Path, store: WorkspaceStore) -> tuple[int,
                 armed = ScriptedMcpClient.assert_ok(
                     await client.arm_dispatch(revision, slice_id=slice_id)
                 )
-                finish_mutator_result(repo, armed)
+                finish_mutator_result(repo, store, armed)
                 revision = armed["revision"]
 
             with client.as_agent():
                 started = ScriptedMcpClient.assert_ok(
                     await client.start_slice(revision, slice_id)
                 )
-                finish_mutator_result(repo, started)
+                finish_mutator_result(repo, store, started)
                 revision = started["revision"]
 
             product_commit(repo, slice_id)
@@ -97,7 +97,7 @@ async def _run_golden_path_ship(repo: Path, store: WorkspaceStore) -> tuple[int,
                 completed = ScriptedMcpClient.assert_ok(
                     await client.complete_slice(revision, slice_id)
                 )
-                finish_mutator_result(repo, completed)
+                finish_mutator_result(repo, store, completed)
                 revision = completed["revision"]
 
         with client.as_agent():
@@ -109,14 +109,14 @@ async def _run_golden_path_ship(repo: Path, store: WorkspaceStore) -> tuple[int,
                     target_pitch_id="p1",
                 )
             )
-            finish_mutator_result(repo, ship_proposed)
+            finish_mutator_result(repo, store, ship_proposed)
             revision = ship_proposed["revision"]
 
         with client.as_human():
             ship_resolved = ScriptedMcpClient.assert_ok(
                 await client.resolve_gate(revision, "ship-1", "approve")
             )
-            finish_mutator_result(repo, ship_resolved)
+            finish_mutator_result(repo, store, ship_resolved)
             end_revision = ship_resolved["revision"]
 
     return start_revision, end_revision

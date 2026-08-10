@@ -2,32 +2,17 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import Any
 
-from circleai.models.sync import ApplyMode
-from circleai.workspace.apply import apply_dict_file_bundle
+from circleai.workspace.store import WorkspaceStore
+from sync_test_helpers import finish_envelope
 
 
-def finish_mutator_result(repo: Path, result: dict[str, Any]) -> None:
-    """Write file_bundle bytes and commit SOR when the transition is durable."""
-    if not result.get("ok"):
-        return
-    if result.get("file_bundle"):
-        apply_dict_file_bundle(repo, result)
-    if result.get("apply_mode") == ApplyMode.DURABLE_TRANSITION.value:
-        message = result.get("suggested_commit_message")
-        if message:
-            subprocess.run(
-                ["git", "add", ".circleai"],
-                cwd=repo,
-                check=True,
-                capture_output=True,
-            )
-            subprocess.run(
-                ["git", "commit", "-m", message],
-                cwd=repo,
-                check=True,
-                capture_output=True,
-            )
+def finish_mutator_result(
+    repo: Path,
+    store: WorkspaceStore,
+    result: dict[str, Any],
+) -> None:
+    """Apply file_bundle bytes, verify pending, and commit SOR when durable."""
+    finish_envelope(repo, store, result)

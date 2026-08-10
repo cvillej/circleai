@@ -9,11 +9,11 @@ import pytest
 from sqlalchemy.orm import Session
 
 from circleai.models.sync import ApplyMode
-from circleai.workspace.apply import apply_dict_file_bundle
 from circleai.workspace.store import WorkspaceStore
 
 from contract_helpers import full_pitch_fields, seed_sor
 from journey_helpers.scripted_mcp_client import ScriptedMcpClient
+from sync_test_helpers import finish_envelope
 
 
 @pytest.fixture
@@ -68,13 +68,13 @@ def test_mcp_propose_gate_returns_durable_sync_fields_on_wire(
                         fields=full_pitch_fields().model_dump(),
                     )
                 )
-                apply_dict_file_bundle(temp_git_repo, upsert)
+                finish_envelope(temp_git_repo, workspace_store, upsert)
                 await client.orient()
 
                 shaped_mark = ScriptedMcpClient.assert_ok(
                     await client.pitch_mark_shaped(upsert["revision"], "p1")
                 )
-                apply_dict_file_bundle(temp_git_repo, shaped_mark)
+                finish_envelope(temp_git_repo, workspace_store, shaped_mark)
                 await client.orient()
 
                 result = ScriptedMcpClient.assert_ok(
