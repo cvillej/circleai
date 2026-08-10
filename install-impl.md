@@ -38,7 +38,7 @@ When install behavior conflicts with SDLC or agent docs, **cite the normative do
 | **Cursor pack** | Rules, skill, agent hooks, full intro doc | Files in the **open workspace repo** (`.cursor/`, `docs/agent-intro.md`) |
 | **Git enforcement** | Trailer + hygiene on commits | `uv run circleai hooks install` in the **controlled repo** |
 
-MCP does **not** deliver rules, skills, hooks, or long onboarding text. Cursor Plugins (2026) are the recommended **single distributable unit** for MCP + pack; repo materialization via `circleai cursor install` remains required for git-tracked Cloud Agent / teammate parity.
+MCP does **not** deliver rules, skills, hooks, or long onboarding text. **Primary Cursor onboarding:** install the **CircleAI Cursor Plugin** (`plugins/circleai/`) — MCP preconfigured + rules + skill + hooks. **Secondary:** `circleai cursor install` materializes the pack into controlled product repos for git / Cloud Agent parity.
 
 ---
 
@@ -195,7 +195,7 @@ Hooks install must run **in the controlled repo** (needs `.githooks` committed o
 |-------|------|----------|
 | Project | `.cursor/mcp.json` at workspace root | Per-repo `cwd`, checked into git — **recommended for controlled repos** |
 | Global | `~/.cursor/mcp.json` | Personal tools across workspaces |
-| Plugin bundle | `mcp.json` inside Cursor Plugin | One-click with rules/skills/hooks |
+| Plugin bundle | `plugins/circleai/mcp.json` (I01) | One-click with rules/skills/hooks via Cursor Plugin |
 | Team / Enterprise | Dashboard Team MCP + marketplace | Org-wide approved servers |
 
 Example today: [docs/examples/mcp.cursor.json](docs/examples/mcp.cursor.json) — merge into Cursor settings; set `cwd` to **absolute path of controlled repo**.
@@ -237,7 +237,7 @@ Cursor 3.9+ **Plugins** bundle rules, skills, MCP servers, hooks, commands, and 
 
 Team marketplaces (Teams/Enterprise) support Default On / **Required** install modes for org-wide policy.
 
-**Locked recommendation:** CircleAI’s mature Cursor path is a **Cursor Plugin** that includes MCP config + current `.cursor/` pack, not MCP registration alone.
+**Locked recommendation:** CircleAI’s mature Cursor path is a **Cursor Plugin** at `plugins/circleai/` that includes MCP config + synced `.cursor/` pack, not MCP registration alone.
 
 ### 3. Project-scoped MCP over global
 
@@ -287,7 +287,7 @@ Prioritized gaps between **documented intent**, **Cursor best practices**, and *
 
 | Priority | Gap | Impact | Owner chunk |
 |----------|-----|--------|-------------|
-| P0 | **No Cursor Plugin / team marketplace package** | Manual copy of MCP + `.cursor/*`; poor onboarding | I01, I08 |
+| P0 | **No Cursor Plugin at `plugins/circleai/`** | Manual copy of MCP + `.cursor/*`; poor onboarding | I01, I08 |
 | P0 | **No `circleai cursor install`** | Pack not materialized into controlled repos | I02 |
 | P0 | **Agent-apply not on wire** (sync S04–S11) | Hooks/reminders inert; instructions ahead of runtime | sync-impl (dependency) |
 | P1 | **No project `.cursor/mcp.json` template** in controlled repos | Operators edit global settings; cwd mistakes | I03 |
@@ -325,18 +325,127 @@ Prioritized gaps between **documented intent**, **Cursor best practices**, and *
 
 ---
 
+## Recommended distribution architecture (unified)
+
+**Locked answer:** Yes — expose CircleAI to Cursor clients as a **Cursor Plugin with MCP already configured**. That is the primary Cursor onboarding path.
+
+**Locked anti-pattern:** Do **not** treat the entire CircleAI monorepo root as the plugin root. The product repo contains Python source, tests, alembic, docker — not a clean plugin layout. Marketplace import of undifferentiated repo root confuses cwd semantics (“am I controlling CircleAI source or my app?”).
+
+**Locked layout:** Ship a dedicated plugin package at **`plugins/circleai/`** inside this monorepo. Authoring source of truth remains committed [`.cursor/`](.cursor/) for dogfood; **I01** syncs or generates the plugin package from it.
+
+```mermaid
+flowchart TB
+  subgraph circleaiRepo [CircleAI monorepo]
+    Product[src package circleai-mcp]
+    PackSrc[".cursor/ pack source of truth"]
+    PluginPkg["plugins/circleai Cursor Plugin"]
+    PackSrc -->|"I01 sync or generate"| PluginPkg
+    Product -->|"mcp.json command"| PluginPkg
+  end
+  subgraph installPaths [Install paths]
+    Marketplace[Team or public marketplace]
+    Local["~/.cursor/plugins/local"]
+    CLI["circleai cursor install"]
+  end
+  subgraph client [Controlled workspace]
+    CursorHost[Cursor host]
+    AppRepo[App git root]
+  end
+  PluginPkg --> Marketplace
+  PluginPkg --> Local
+  Marketplace -->|"Install plugin MCP+rules+hooks"| CursorHost
+  Local --> CursorHost
+  CLI -->|"materialize pack + githooks + project mcp.json"| AppRepo
+  CursorHost -->|"spawn circleai-mcp cwd=AppRepo"| Product
+  AppRepo --> CursorHost
+```
+
+### Roles of each piece
+
+| Piece | Job |
+|-------|-----|
+| **Cursor Plugin** ([`plugins/circleai/`](plugins/circleai/) — I01) | One-click Cursor install: MCP + rules + skill + hooks; team **Required** mode |
+| **MCP server** (`circleai-mcp`) | Runtime SDLC transitions; stdio process; **not** the installer |
+| **`circleai cursor install`** (I02) | Materialize pack + git hooks into **controlled product repos** for Cloud Agents / git parity |
+| **Project `.cursor/mcp.json` in app** (I03) | Per-repo cwd binding; written by CLI into controlled repos |
+| **Committed `.cursor/` in this repo** | Dogfood authoring source; synced into plugin package at I01 |
+
+### MCP cannot install the plugin
+
+The MCP protocol is a **session runtime** (`tools/call`, future Resources/Prompts). It does **not** install Cursor plugins, write rules into Customize, or register team marketplaces.
+
+| Mechanism | Installs MCP config | Installs rules/skills/hooks |
+|-----------|--------------------|-----------------------------|
+| **Cursor Plugin** | Yes (`mcp.json` in plugin) | Yes |
+| **MCP deeplink** | Yes (MCP only) | No |
+| **MCP server at runtime** | N/A (it *is* the server) | No |
+| **`circleai cursor install`** | Yes (project mcp.json) | Yes (files on disk) |
+
+**Plugin ships MCP; MCP does not ship the plugin.**
+
+### Target `plugins/circleai/mcp.json`
+
+```json
+{
+  "mcpServers": {
+    "circleai": {
+      "command": "uv",
+      "args": ["run", "--directory", "${CIRCLEAI_INSTALL}", "circleai-mcp"],
+      "cwd": "${workspaceFolder}"
+    }
+  }
+}
+```
+
+Locked semantics:
+
+- **`cwd` / `${workspaceFolder}`** — git repo **under control** (product app or dogfood checkout). This is where `.circleai/` and product files live.
+- **`command` / args** — how to launch the **installed** CircleAI package (`circleai-mcp` entrypoint). Not “use CircleAI source tree as the controlled product.”
+- **Plugin `variables`** (Cursor Plugin manifest) — declare `CIRCLEAI_INSTALL` (path to CircleAI checkout or install); user sets value in Customize → Configure. Never commit secrets.
+
+When the developer opens **my-app** and CircleAI is installed elsewhere: plugin MCP spawns with `cwd=my-app` and `command` pointing at the CircleAI install path.
+
+### Plugin alone vs CLI materialization
+
+| Scenario | Install Cursor Plugin | Run `circleai cursor install` on app repo |
+|----------|----------------------|----------------------------------------|
+| Dogfood CircleAI in this repo | Yes (or use committed `.cursor/`) | Optional |
+| Open `my-app`, CircleAI elsewhere | Yes — plugin MCP with cwd=my-app | **Required** for git-tracked rules/hooks/Cloud Agents |
+| Org **Required** HITL policy | Team marketplace Required plugin | Still materialize app repos for Cloud Agents |
+
+The plugin optimizes **Cursor host onboarding**. The CLI optimizes **controlled repo git state**. Both are part of the mature story.
+
+### Publishing this repo as a plugin
+
+Do **not** publish repo root as the plugin. Do publish via team or public marketplace with **`source: plugins/circleai`** in [`.cursor-plugin/marketplace.json`](.cursor-plugin/marketplace.json) at monorepo root (multi-plugin repo pattern per [Cursor Plugins reference](https://cursor.com/docs/reference/plugins.md)).
+
+Install paths for the plugin package:
+
+| Path | Use |
+|------|-----|
+| **Customize → Install** | User or project scope from marketplace |
+| **Team marketplace** | Org Required / Default On; import GitHub repo with marketplace manifest |
+| **`~/.cursor/plugins/local/circleai`** | Local dev; symlink to `plugins/circleai/` |
+| **MCP deeplink** | Fallback for MCP config only — not primary |
+
+---
+
 ## Locked architecture decisions
 
 | Decision | Rule |
 |----------|------|
 | **MCP alone is insufficient** | Reliable Cursor agents require pack + git hooks in the controlled repo |
-| **Primary distribution** | Cursor Plugin bundling MCP + `.cursor/` pack |
-| **Repo materialization** | `circleai cursor install --repo <path>` copies/syncs pack + enables githooks in target repo |
-| **MCP scope** | Project `.cursor/mcp.json` with `cwd` = controlled repo root (or `CIRCLEAI_REPO_ROOT`) |
+| **Primary Cursor distribution** | **Cursor Plugin** at `plugins/circleai/` bundling MCP + rules + skill + hooks |
+| **Plugin ≠ repo root** | Marketplace `source` points at `plugins/circleai/`; never undifferentiated monorepo root |
+| **Authoring source** | Committed `.cursor/` is dogfood source of truth; I01 syncs into `plugins/circleai/` |
+| **Repo materialization** | `circleai cursor install --repo <path>` copies pack + githooks + project mcp.json into controlled product repos — **complements** plugin, does not replace it |
+| **MCP scope** | Plugin `mcp.json` and/or project `.cursor/mcp.json` with `cwd` = controlled repo root |
+| **MCP deeplink** | MCP-only fallback for eval; not primary distribution |
 | **Portable entry** | Root `AGENTS.md` points to `docs/agent-intro.md` (short) |
 | **instructions stay short** | Full guide in agent-intro + Resources/skill references |
 | **Three hook systems** | Git commit-msg (enforce commits), Cursor agent hooks (tool loop), MCP guards (transitions) — never conflate |
-| **Cloud Agents** | Document MCP hook absence; rely on Required plugin + rules + git where needed |
+| **MCP does not install plugins** | Runtime server ≠ distribution; plugin ships MCP config |
+| **Cloud Agents** | Document MCP hook absence; rely on Required plugin + materialized repo rules + git |
 | **sync-impl dependency** | Install I06 apply reminders fully meaningful after sync S04+ serializes `file_bundle` |
 
 ---
@@ -361,28 +470,31 @@ Prioritized gaps between **documented intent**, **Cursor best practices**, and *
 
 ---
 
-### I01 — Cursor Plugin package layout
+### I01 — Cursor Plugin package layout (`plugins/circleai/`)
 
 - [ ] **I01 — Cursor Plugin package layout**
 
-**Goal:** Package existing Cursor pack + MCP template as an installable Cursor Plugin.
+**Goal:** Package existing Cursor pack + MCP template as an installable Cursor Plugin at **`plugins/circleai/`**.
 
-**Prerequisites:** I00; current `.cursor/` pack in this repo ([`.cursor/rules/`](.cursor/rules/), [`.cursor/skills/circleai/`](.cursor/skills/circleai/), [`.cursor/hooks.json`](.cursor/hooks.json)).
+**Prerequisites:** I00; committed `.cursor/` pack ([`.cursor/rules/`](.cursor/rules/), [`.cursor/skills/circleai/`](.cursor/skills/circleai/), [`.cursor/hooks.json`](.cursor/hooks.json)).
 
 **Reads:** [Cursor Plugins reference](https://cursor.com/docs/reference/plugins.md); [plugin template](https://github.com/cursor/plugin-template)
 
 **Deliverables:**
 
-- `.cursor-plugin/plugin.json` manifest (name, description, version)
-- Plugin-layout `mcp.json` pointing at `uv run circleai-mcp` with `${workspaceFolder}` or documented cwd variable
-- Rules/skills/hooks paths wired per manifest conventions
-- Local test instructions: `~/.cursor/plugins/local/` symlink workflow
+- Directory **`plugins/circleai/`** with Cursor Plugin layout:
+  - `plugins/circleai/.cursor-plugin/plugin.json` (name, description, version, optional `variables` for `CIRCLEAI_INSTALL`)
+  - `plugins/circleai/mcp.json` — spawn `circleai-mcp` with `cwd: ${workspaceFolder}` and install path variable (see § Recommended distribution architecture)
+  - `plugins/circleai/rules/`, `skills/`, `hooks/` — synced from `.cursor/` (script or copy step in I01)
+  - `plugins/circleai/README.md` — cwd semantics, plugin vs CLI, Cloud Agent caveats
+- Root **`.cursor-plugin/marketplace.json`** listing `"source": "plugins/circleai"` for team/public marketplace import
+- Local test: symlink `plugins/circleai` → `~/.cursor/plugins/local/circleai`; reload Cursor
 
 **Acceptance:**
 
-- Plugin loads in Cursor Customize after reload
-- MCP tools appear when enabled; rules/skill/hooks active in workspace
-- README section in plugin dir explains cwd must equal controlled repo
+- Plugin loads in Customize; MCP + rules + skill + hooks active
+- MCP tools appear with cwd = open workspace (not CircleAI source unless that is the workspace)
+- Marketplace manifest resolves plugin from subpath, not repo root
 
 **Out of scope:** Marketplace submission, team marketplace admin
 
@@ -394,23 +506,23 @@ Prioritized gaps between **documented intent**, **Cursor best practices**, and *
 
 - [ ] **I02 — `circleai cursor install` CLI**
 
-**Goal:** Materialize agent pack + git hooks into a target repo with one command.
+**Goal:** **Materialize** agent pack + git hooks into a **controlled product repo** (git-tracked files for teammates and Cloud Agents). This **complements** the Cursor Plugin — it does not replace plugin-based Cursor onboarding.
 
-**Prerequisites:** I01 (or stable file list from current `.cursor/` + `docs/agent-intro.md` + `.githooks/`)
+**Prerequisites:** I01 (stable file list from `plugins/circleai/` or `.cursor/` + `docs/agent-intro.md` + `.githooks/`)
 
 **Reads:** [`src/circleai/cli/main.py`](src/circleai/cli/main.py) (`hooks install` pattern)
 
 **Deliverables:**
 
 - `circleai cursor install --repo <path>` (default: cwd)
-- Copy/sync: `docs/agent-intro.md`, `.cursor/rules/circleai*.mdc`, `.cursor/skills/circleai/`, `.cursor/hooks.json`, `.cursor/hooks/*.py`
+- Copy/sync into target repo: `docs/agent-intro.md`, `.cursor/rules/circleai*.mdc`, `.cursor/skills/circleai/`, `.cursor/hooks.json`, `.cursor/hooks/*.py` (from `plugins/circleai/` or `.cursor/` source)
 - Invoke or delegate `hooks install` in target repo
 - `--dry-run`, `--force` for overwrites
 - Idempotent: safe to re-run
 
 **Acceptance:**
 
-- Fresh clone of empty git repo + install + MCP cwd → agent pack files present, hooks installed
+- Fresh empty git repo + install → pack files on disk, commit-msg hook active
 - Does not copy CircleAI Python source into target repo
 - Documented in install-configure-use.md (I08)
 
@@ -422,23 +534,23 @@ Prioritized gaps between **documented intent**, **Cursor best practices**, and *
 
 - [ ] **I03 — Project `.cursor/mcp.json` generation**
 
-**Goal:** Commit correct per-repo MCP config into controlled repos.
+**Goal:** Commit correct per-repo MCP config into **controlled product repos** (redundant with plugin MCP when both are used, but required for repos that rely on git-only pack without per-developer plugin install).
 
-**Prerequisites:** I02 (or standalone generator)
+**Prerequisites:** I02
 
 **Deliverables:**
 
-- `circleai cursor install` writes/merges `.cursor/mcp.json`:
-  - `command`/`args` for circleai-mcp (configurable install path)
-  - `cwd` defaulting to target repo root or `${workspaceFolder}`
-  - Optional env: `CIRCLEAI_REPO_ROOT`, `DATABASE_URL`
-- Example for “CircleAI install elsewhere, control my-app” documented
+- `circleai cursor install` writes/merges `.cursor/mcp.json` in the target repo (same shape as `plugins/circleai/mcp.json`):
+  - `command`/`args` for circleai-mcp (configurable CircleAI install path)
+  - `cwd` = target repo root / `${workspaceFolder}`
+  - Optional env: `CIRCLEAI_REPO_ROOT`, `DATABASE_URL` placeholders — no secrets
+- Document “CircleAI install elsewhere, control my-app” pattern
 
 **Acceptance:**
 
 - Opening my-app in Cursor loads circleai MCP without manual JSON edit
 - Reload MCP picks up project config
-- No secrets committed (env var placeholders only)
+- cwd points at app repo, not CircleAI source checkout
 
 **Unblocks:** I09
 
@@ -590,6 +702,35 @@ Prioritized gaps between **documented intent**, **Cursor best practices**, and *
 
 ---
 
+## FAQ — plugin, MCP, and repo
+
+### Should we expose our repo to clients as a plugin with MCP preconfigured?
+
+**Yes.** That is the locked primary path for Cursor: a **Cursor Plugin** at `plugins/circleai/` containing `mcp.json` + rules + skill + hooks. Install via Customize, team marketplace, or local dev symlink.
+
+### Can we publish this GitHub repo as the plugin?
+
+**Yes, with a subpath.** Add `.cursor-plugin/marketplace.json` at repo root with `"source": "plugins/circleai"`. Do **not** point marketplace at repo root — that bundles Python product noise and blurs cwd semantics.
+
+### Does the MCP server install the plugin?
+
+**No.** MCP is runtime only. The plugin’s `mcp.json` tells Cursor how to **spawn** `circleai-mcp`. Installation of rules/hooks/MCP registration happens through Cursor Customize or marketplace — or through `circleai cursor install` for git materialization.
+
+### Plugin or `cursor install` — which do I need?
+
+| You need… | Use |
+|-----------|-----|
+| Quick Cursor setup for yourself | Install Cursor Plugin |
+| Org-wide Required HITL policy | Team marketplace Required plugin |
+| Cloud Agents / teammates cloning app repo | `circleai cursor install` on the app repo |
+| Both reliable local Agent and Cloud Agents on same app | **Plugin + cursor install** on app repo |
+
+### Is MCP deeplink enough?
+
+No for production agent reliability. Deeplink registers **MCP config only** — no deny hooks, rules, or skill. Acceptable for a quick tool eval; not the unified approach.
+
+---
+
 ## Out of scope (this board)
 
 | Item | Where tracked |
@@ -608,7 +749,7 @@ Prioritized gaps between **documented intent**, **Cursor best practices**, and *
 | Chunk | Mandatory verification |
 |-------|------------------------|
 | I00 | Doc review: inventory + gaps complete |
-| I01 | Plugin loads locally; MCP + rules + hooks visible in Customize |
+| I01 | Plugin at `plugins/circleai/` loads locally; MCP + rules + hooks visible in Customize |
 | I02 | `cursor install` on empty repo creates expected tree |
 | I03 | Project mcp.json loads server with correct cwd |
 | I04 | AGENTS.md installed; under 50 lines |
