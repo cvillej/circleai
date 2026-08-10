@@ -421,7 +421,7 @@ flowchart LR
 
 ### C06 — Consent
 
-- [ ] **C06 — Consent**
+- [x] **C06 — Consent**
 
 **Goal:** Approval machine — propose/resolve, blocking rules, bet resolutions, kind-specific effects into Betting.
 
@@ -817,7 +817,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C03 — PlanIntegrity
 - [x] C04 — ProcessMemory
 - [x] C05 — Betting
-- [ ] C06 — Consent
+- [x] C06 — Consent
 - [ ] C07 — Dispatch
 - [ ] C08 — Execution
 - [ ] C09 — Knowledge
