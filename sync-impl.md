@@ -373,7 +373,7 @@ flowchart LR
 
 ### S00 — Contract and doc amendments (protocol freeze)
 
-- [ ] **S00 — Contract and doc amendments**
+- [x] **S00 — Contract and doc amendments**
 
 **Goal:** Freeze the agent-apply protocol and envelope fields in normative docs before code changes.
 

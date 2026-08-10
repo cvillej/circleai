@@ -20,7 +20,7 @@ Related reading: [SHAPEUP_SDLC.md](./SHAPEUP_SDLC.md) (prior Shape Up adaptation
 4. **HITL at boundaries** — consent, dispatch arming, and publish are human; agents do deterministic work inside the envelope.
 5. **Decision log is memory** — durable why-records for process events outlive any chat session.
 6. **Agents execute only on bets** — intent and shaped pitches are not build permission.
-7. **Repo is SOR** — durable state is what is committed in git under human-readable `.circleai/`; chat is ephemeral; MCP is the mediated writer.
+7. **Repo is SOR** — durable state is what is committed in git under human-readable `.circleai/`; chat is ephemeral; MCP is the mediated **planner**; agents apply returned `file_bundle` bytes and commit SOR on durable transitions.
 8. **Fail fast, replan cheap** — discovery MUST be able to invalidate work without burning the bet by default.
 9. **WorkOrder over chatter** — MCP returns one decision-ready WorkOrder (action, args, pack, revision), not drip-fed fields across many getters.
 10. **ADRs inform shaping** — accepted ADRs are planning inputs consulted during pitch and slice planning; they are not an implementation closeout gate.
@@ -51,7 +51,7 @@ Related reading: [SHAPEUP_SDLC.md](./SHAPEUP_SDLC.md) (prior Shape Up adaptation
 | Shelved pitch state | Pass is a **resolution** of a bet Approval; pitch stays **shaped** |
 | Parallel multi-agent claims | v1 is repo-wide serial: at most one claimed slice |
 | Auto-claim / soft “human asks” dispatch | Human MUST fire `arm_dispatch`; agents cannot invent pacing |
-| Folding SOR into product commits | Product evidence and MCP SOR transition are always separate commits |
+| Folding SOR into product commits | Product evidence and agent SOR transition are always separate commits |
 | Standalone `pass` / `reshape` gate kinds | Resolutions of `kind=bet`, not separate Approval kinds |
 | Bet Approval `reject` | Bet uses `approve` \| `pass` \| `reshape` only; `reject` is for ship/cut/ADR gates |
 | Ungated agent ADR create | Agent proposes ADR create/status; human yes/no; never auto-create |
@@ -68,7 +68,7 @@ Every transition names an **actor**. Illegal actor → structured rejection (not
 |-------|------|
 | **human** | Consent (Approval resolve), dispatch arming, publish (git push), conflict/escape-hatch recovery |
 | **agent** | Drafting, proposing gates, claiming an *armed* slice, implementing, fail-fast / replan paths that do not self-authorize consent |
-| **mcp** | Validates guards, applies effects, performs SOR transition commits, returns WorkOrders |
+| **mcp** | Validates guards, applies effects, returns file bundles and WorkOrders, verifies agent apply |
 | **host** | Git hook / CI companion; injects `actor` and `session_id`; accept or reject product commits per claim / hygiene policy |
 
 ### Host-injected identity (normative)
@@ -89,7 +89,7 @@ Every transition names an **actor**. Illegal actor → structured rejection (not
 | **Publish** | human (git push) | share local product + SOR commits |
 | **Session work** | agent (after arm) | `start_slice`, product commits, `complete_slice`, `fail_fast` subtypes |
 | **Draft** | agent | `pitch_upsert`, `pitch_reorder`, `backlog_upsert`, soft drafts |
-| **Mediation** | mcp | guard checks, revision bump, SOR commit, WorkOrder projection |
+| **Mediation** | mcp | guard checks, revision bump, file bundle return, verify-on-load, WorkOrder projection |
 | **Enforcement** | host | trailer / hygiene commit policy; actor and session injection |
 
 Agents MUST NOT fire human-only edges. Humans MAY use thin CLI wrappers that call the same MCP transitions with `actor=human`.
@@ -103,7 +103,7 @@ Agents MUST NOT fire human-only edges. Humans MAY use thin CLI wrappers that cal
   → [Human] arm_dispatch               → Dispatch dispatch_armed
     → [Agent] start_slice                → Slice claimed, session_active
   → [Agent] product commit(s) + CircleAI-Slice trailer
-  → [MCP] complete_slice               → Slice done; separate SOR commit; Dispatch await_dispatch
+  → [Agent] complete_slice + SOR commit  → Slice done; agent applies bundle + SOR commit; Dispatch await_dispatch
   → [Human] arm_dispatch again and/or push (publish)
 ```
 
@@ -142,7 +142,7 @@ RepoPlan (revision: monotonic int + last SOR git SHA)
 | **ADR** | Architecture decision used when planning; human-gated create/status |
 | **DecisionLog** | Append-only process events — not ADRs |
 | **Dirty** | Sync/recovery class for the working tree SOR |
-| **dirty_reason** | Distinguishes stale revision vs merge conflict vs failed transition |
+| **dirty_reason** | Distinguishes stale revision vs merge conflict vs failed transition vs apply verify failure |
 | **WorkOrder** | Projection: next action, args, pack, revision, dirty, dirty_reason, warnings |
 
 Optional **pitch dependencies** may further restrict eligibility (deps shipped). They do not replace the bet Approval or the pitch queue order.
@@ -194,7 +194,7 @@ Transition table columns:
 
 Unless noted, mutating transitions require `expected_revision` matching the current RepoPlan revision. Mismatch → Dirty `conflict` with `dirty_reason=stale_revision`, reload pack (fresh revision + WorkOrder), not a bare error.
 
-Illegal actor, failed guard, or failed SOR commit → structured rejection; MUST NOT report transition success if SOR was required and not durable.
+Illegal actor, failed guard, failed apply verify, or failed SOR commit → structured rejection; MUST NOT report transition success if SOR was required and not durable.
 
 ---
 
@@ -209,7 +209,7 @@ stateDiagram-v2
   draft_local --> clean: discard_or_commit_draft
   clean --> transition_pending: transition_begun
   draft_local --> transition_pending: transition_begun
-  transition_pending --> clean: sor_commit_ok
+  transition_pending --> clean: apply_verified_and_sor_commit
   transition_pending --> transition_pending: retry_transition
   clean --> conflict: revision_mismatch_or_merge_conflict
   draft_local --> conflict: revision_mismatch_or_merge_conflict
@@ -219,9 +219,10 @@ stateDiagram-v2
 
 | from | event / tool | actor | guards | to | sor | effects |
 |------|--------------|-------|--------|-----|-----|---------|
-| clean, draft_local | soft draft writes (`pitch_upsert` draft, notes, backlog draft) | agent | — | draft_local | no | Working tree may diverge from last SOR commit; transitions not blocked |
-| * | begin durable mutator | mcp | not conflict; not blocking transition_pending unless retry | transition_pending | — | Enter before SOR commit attempt; `dirty_reason=transition_failed` if commit fails |
-| transition_pending | SOR commit success | mcp | commit ok | clean | yes (completed) | Advance revision; clear pending and dirty_reason |
+| clean, draft_local | soft draft writes (`pitch_upsert` draft, notes, backlog draft) | agent | — | draft_local | no | MCP returns `file_bundle` (`apply_mode=soft_draft`); agent may apply without SOR commit; transitions not blocked when verified |
+| * | begin durable mutator | mcp | not conflict; not blocking transition_pending unless retry | transition_pending | — | Return `file_bundle`; set `pending_apply`; enter until verify + agent SOR commit when durable |
+| transition_pending | apply verified + SOR commit | agent/mcp | tree matches bundle; commit ok when durable | clean | yes (completed) | Advance revision; clear pending and dirty_reason |
+| transition_pending | apply verify failed | mcp | tree bytes ≠ pending bundle | conflict | no | `dirty_reason=apply_failed`; WorkOrder apply guidance |
 | transition_pending | `retry_transition` | agent/human | recovery pack present | transition_pending → clean on success | yes | Follow `recovery` steps |
 | * | revision mismatch | mcp | — | conflict | no | `dirty_reason=stale_revision`; WorkOrder `orient_reload`; block further transitions |
 | * | `.circleai/` merge conflict | mcp/host | — | conflict | no | `dirty_reason=merge_conflict`; WorkOrder `fix_tree`; block further transitions |
@@ -234,8 +235,9 @@ stateDiagram-v2
 | `stale_revision` | `orient_reload` — client had wrong `expected_revision` |
 | `merge_conflict` | `fix_tree` — `.circleai/` tree needs human repair |
 | `transition_failed` | `retry_transition` — SOR commit did not land; recovery steps present |
+| `apply_failed` | apply guidance — tree bytes ≠ pending `file_bundle`; re-apply or `fix_tree` |
 
-**Rules:** Only `transition_pending` and `conflict` block further **transitions**. `draft_local` does not. Failed transition commit MUST leave recoverable `transition_pending` with `recovery` steps and `dirty_reason=transition_failed`.
+**Rules:** Only `transition_pending` and `conflict` block further **transitions**. `draft_local` does not. `transition_pending` covers pending agent apply/verify as well as failed SOR commit. Failed apply verify MUST set `conflict` with `dirty_reason=apply_failed`. Failed transition commit MUST leave recoverable `transition_pending` with `recovery` steps and `dirty_reason=transition_failed`. Soft vs durable apply classes: see [sync-impl.md](../sync-impl.md) § Soft draft vs durable transition.
 
 ---
 
@@ -446,7 +448,7 @@ stateDiagram-v2
 **Invariants:**
 
 - At most **one claimed** slice repo-wide (v1 serial).
-- **done ⇒** verified product commit with `CircleAI-Slice: <slice_id>` after `claimed_at` **and** separate MCP SOR transition commit.
+- **done ⇒** verified product commit with `CircleAI-Slice: <slice_id>` after `claimed_at` **and** separate agent SOR transition commit (apply bundle + commit).
 - Completed and **superseded** slices are immutable history.
 - Path hints are advisory only in v1.
 - No weight / capacity dial; too large → `split_slice`.
@@ -668,7 +670,7 @@ The host **git repo is the source of record**. Each per-repo MCP server loads an
 ```
 
 - **Plaintext by default** — reviewable in GitHub without a decrypt tool.
-- **MCP-mediated writes** — agents MUST NOT hand-edit these files in normal flow.
+- **Agent-apply bundles** — MCP returns `file_bundle`; agents apply bytes exactly; agents MUST NOT hand-edit these files outside returned bundles in normal flow.
 - Optional later: sealed vault for secrets — not v1 planning data.
 
 ### Revision
@@ -690,17 +692,19 @@ The host **git repo is the source of record**. Each per-repo MCP server loads an
 
 | Rule | Requirement |
 |------|-------------|
-| Durability | A git commit is the durability barrier for **transitions** |
-| Commit-on-transition | Durable mutators persist SOR as part of success |
-| Soft drafts | MAY leave `draft_local` without blocking `orient` or further drafts |
-| Dual-write | `plan.json`, markdown, approvals, manifest hashes commit in **one** SOR commit per transition |
-| Failure | Failed SOR commit → `transition_pending` + `dirty_reason=transition_failed` + recovery; no success if not durable |
+| Durability | A git commit is the durability barrier for **transitions** (agent-committed after MCP returns bundle) |
+| Agent-apply | Durable mutators return `file_bundle` + `commit_reminder`; agent writes tree and commits SOR |
+| Soft drafts | Return `file_bundle` with `apply_mode=soft_draft`; no SOR commit required |
+| Bundle atomicity | All bundle paths must match sha256 on verify before mutators unblock |
+| Failure | Failed apply verify → `conflict` + `apply_failed`; failed SOR commit → `transition_pending` + `transition_failed` + recovery; no success if not durable |
 | Publish | Human push; not required for local `complete_slice` success |
+
+Full envelope field definitions: [sync-impl.md](../sync-impl.md) § Envelope extensions.
 
 ### Product commits vs SOR commits
 
-- **Slice completion** requires verified **product** trailer evidence **and** a **separate** MCP SOR transition commit. v1 MUST NOT fold `.circleai/` into the product commit (**policy A**).
-- Order: product commit(s) with trailer evidence first; then SOR commit from `complete_slice`.
+- **Slice completion** requires verified **product** trailer evidence **and** a **separate** agent SOR transition commit (MCP returns `file_bundle` + `commit_reminder`; agent commits `.circleai/`). v1 MUST NOT fold `.circleai/` into the product commit (**policy A**).
+- Order: product commit(s) with trailer evidence first; then agent SOR commit after applying bundle from `complete_slice`.
 - No amend of product commits to attach SOR. No squash-required closeout.
 - Suggested SOR commit message: `circleai: <action> [<revision>]`.
 - Humans SHOULD push product and SOR commits together when publishing.
@@ -729,7 +733,7 @@ MCP rejection of `start_slice` / `complete_slice` is necessary but not sufficien
 - Enforce the trailer at **`complete_slice`** (MCP). Intermediate product commits MAY omit `CircleAI-Slice`.
 - Hook **rejects** product commits that carry a **wrong** `CircleAI-Slice` id (not the claimed slice).
 - When **no** active bet: product commits that are not on an allowlisted hygiene path (docs-only / chore policy, configurable; default suggestion: `docs/**`, `*.md` at repo root; `.circleai/**` allowed as SOR) SHOULD be rejected.
-- Pure `.circleai/` control commits from MCP transitions are always allowed.
+- Pure `.circleai/` control commits from agent SOR transitions are always allowed.
 - Host injects `actor` and `session_id` on MCP calls; MUST NOT allow agent tooling to set `actor=human`.
 - Agent rules (MDC) SHOULD treat MCP `orient` as mandatory before product work, MUST NOT call `arm_dispatch` / `resolve_gate`, and MUST NOT call `start_slice` unless WorkOrder action is `start_slice` (Dispatch armed).
 
@@ -751,7 +755,7 @@ Failed actor/guard/SOR attempts return:
   "actor": "agent | human | null",
   "revision": 0,
   "dirty": "clean | draft_local | transition_pending | conflict | null",
-  "dirty_reason": "stale_revision | merge_conflict | transition_failed | null",
+  "dirty_reason": "stale_revision | merge_conflict | transition_failed | apply_failed | null",
   "work_order": null
 }
 ```
@@ -762,11 +766,25 @@ Failed actor/guard/SOR attempts return:
 
 Mutators and `orient` return at least: `ok`, `revision`, `dirty`, `dirty_reason` (nullable), `work_order` (orient always; mutators return next WorkOrder after transition).
 
+Mutators that change plan material MAY also return sync fields (see [sync-impl.md](../sync-impl.md) § Envelope extensions):
+
+| Field | Meaning |
+|-------|---------|
+| `file_bundle` | Files agent must write under `.circleai/` (path, content, sha256 per entry) |
+| `bundle_hash` | All-or-nothing apply token over sorted path/sha256 pairs |
+| `apply_mode` | `soft_draft` \| `durable_transition` |
+| `pending_apply` | `true` until next load verifies tree matches `bundle_hash` |
+| `commit_reminder` | Instruction to save files; durable mode includes SOR commit command |
+| `suggested_commit_message` | e.g. `circleai: propose_gate [42]` for durable transitions |
+
+Read-only tools omit `file_bundle` unless returning recovery apply instructions for pending state.
+
 ### MCP binding (v1)
 
 - **One MCP server per repo working tree** (root = git toplevel).
 - **Transport:** stdio (local host pairing).
-- MCP performs SOR `git commit` as a configured committer identity; product commits remain the agent/human git author.
+- On the agent-apply happy path, MCP returns `file_bundle` and `commit_reminder`; the agent (or human CLI with `--apply-bundle`) writes `.circleai/` and runs the SOR git commit. Product commits remain the agent/human git author.
+- Legacy MCP direct-write path may remain until sync pivot S11; see [sync-impl.md](../sync-impl.md).
 - Host passes `actor` and `session_id` on each relevant call.
 
 ### Session `holder`
@@ -826,7 +844,7 @@ Remains in-repo as historical substrate. CircleAI SOR is `.circleai/` only. Migr
 
 **As an** agent, **I want** a WorkOrder after arm **so that** I complete one slice with product evidence and MCP records SOR separately.
 
-**Flow:** human `arm_dispatch` → `start_slice` → implement → product commit(s) (trailer on evidence commit) → `complete_slice` → MCP SOR commit.
+**Flow:** human `arm_dispatch` → `start_slice` → implement → product commit(s) (trailer on evidence commit) → `complete_slice` → agent applies bundle + SOR commit.
 
 **Success:** Slice done; separate `circleai:` commit; revision++; next WorkOrder is `await_dispatch` or empty_backlog_*; `unpushed_commits` may warn.
 
@@ -1016,9 +1034,9 @@ Deferred to MCP and format implementation; see also [Implementation contract](#i
 | **Fail fast** | Recovery transitions without false done |
 | **reshape_active** | `fail_fast` subtype → MUST propose_gate toward cut or return-to-shaping |
 | **CircleAI-Slice trailer** | Product-commit evidence for `complete_slice` |
-| **SOR transition commit** | Separate MCP commit under `.circleai/` for lifecycle transitions |
+| **SOR transition commit** | Separate agent-committed `.circleai/` git commit for lifecycle transitions (MCP returns bundle + `commit_reminder`; does not commit on agent-apply happy path) |
 | **Dirty class** | `clean` \| `draft_local` \| `transition_pending` \| `conflict` |
-| **dirty_reason** | `stale_revision` \| `merge_conflict` \| `transition_failed` |
+| **dirty_reason** | `stale_revision` \| `merge_conflict` \| `transition_failed` \| `apply_failed` |
 | **Host enforcement** | Required git hook / CI pairing + actor/session injection |
 | **unpushed_commits** | Advisory warning; does not block next arm in v1 |
 | **Escape hatch** | Human-only disaster recovery edit + repair of `.circleai/` |

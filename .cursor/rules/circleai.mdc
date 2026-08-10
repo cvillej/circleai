@@ -25,5 +25,5 @@ Normative SDLC: `docs/circleai-sdlc.md`. Full guide: `docs/agent-circleai.md`.
 
 ## SOR
 
-- RepoPlan lives in `.circleai/` (git only). Never treat Postgres as plan authority.
+- RepoPlan lives in `.circleai/` (git only). Never treat Postgres as **authoritative** plan state.
 - Issues are supporting data in schema `circleai`; filing an issue does not create bet/slice state.

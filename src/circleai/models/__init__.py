@@ -32,6 +32,7 @@ from circleai.models.plan import (
     SessionClaim,
     SliceRecord,
 )
+from circleai.models.sync import ApplyMode, FileBundleEntry
 from circleai.models.serde import (
     dump_adr_document,
     dump_approval,
@@ -54,6 +55,7 @@ __all__ = [
     "AdrStatus",
     "Approval",
     "ApprovalDraft",
+    "ApplyMode",
     "ApprovalKind",
     "ApprovalStatus",
     "BetMetadata",
@@ -65,6 +67,7 @@ __all__ = [
     "DispatchControl",
     "DispatchState",
     "FailFastSubtype",
+    "FileBundleEntry",
     "GateResolution",
     "Manifest",
     "ManifestIndexes",

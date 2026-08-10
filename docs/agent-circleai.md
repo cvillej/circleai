@@ -55,6 +55,15 @@ When mutating tools return a `file_bundle`:
 2. If `commit_reminder` is present (durable transitions), run the suggested SOR commit after saving files.
 3. Do not hand-edit `.circleai/` outside the returned bundle in normal flow.
 
+**`commit_reminder` templates (locked):**
+
+| `apply_mode` | Reminder |
+|--------------|----------|
+| `soft_draft` | Save the returned `.circleai/` files to the repo working tree. No SOR commit required yet. |
+| `durable_transition` | Save the returned `.circleai/` files, then commit them: `git add .circleai && git commit -m "<suggested_commit_message>"` |
+
+Postgres holds a **non-authoritative working store** (MCP-internal cache for fast transitions and crash recovery). Authoritative RepoPlan state remains in git only.
+
 Agents MAY use draft/shaping tools (`pitch_upsert`, `backlog_upsert`, `propose_gate`, etc.) per SDLC actor rules. Agents MUST NOT self-authorize bets, ship/cut, or ADR status.
 
 ## Host enforcement

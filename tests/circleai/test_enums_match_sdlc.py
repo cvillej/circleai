@@ -82,6 +82,7 @@ def test_dirty_reasons_match_sdlc() -> None:
         "stale_revision",
         "merge_conflict",
         "transition_failed",
+        "apply_failed",
     }
 
 

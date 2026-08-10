@@ -19,6 +19,7 @@ class DirtyReason(StrEnum):
     STALE_REVISION = "stale_revision"
     MERGE_CONFLICT = "merge_conflict"
     TRANSITION_FAILED = "transition_failed"
+    APPLY_FAILED = "apply_failed"
 
 
 class PitchState(StrEnum):

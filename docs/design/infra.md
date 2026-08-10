@@ -27,14 +27,16 @@ flowchart LR
   Git["GitWorkingTree .circleai"]
   Pg[Postgres]
 
-  Mcp -->|"authoritative SOR read write commit"| Git
-  Mcp -->|"supporting ops migration projection"| Pg
+  Mcp -->|"authoritative SOR read verify bundle return"| Git
+  Mcp -->|"issues working store ops migration"| Pg
+  Agent[AgentRuntime] -->|"apply file_bundle SOR commit"| Git
+  Mcp -.-> Agent
 ```
 
 | Store | Holds | Authority |
 |-------|-------|-----------|
 | **Git** (`.circleai/` + product tree) | RepoPlan machines, pitches, approvals, ADRs, decision log, revision/manifest, product evidence commits | **Authoritative** for CircleAI lifecycle |
-| **Postgres** | Shape Up predecessor data; migration staging; optional read models / ops indexes; future non-SOR services | **Non-authoritative** for RepoPlan; never required to answer `orient` in v1 |
+| **Postgres** | Issues (schema `circleai`); MCP **non-authoritative working store** (session/cache); Shape Up predecessor data; migration staging; optional read models / ops indexes | **Non-authoritative** for RepoPlan; never required to answer `orient` in v1; git wins on conflict |
 
 If a value can be reconstructed from the last SOR commit on HEAD, it belongs in git (or is a disposable projection). If it is predecessor Shape Up data or operational bookkeeping outside the control-plane contract, it may live in Postgres.
 
@@ -66,7 +68,7 @@ If a value can be reconstructed from the last SOR commit on HEAD, it belongs in 
 | Tool surface | Named transitions from SDLC catalog; rich WorkOrder returns (not CRUD getters) |
 | Concurrency token | `expected_revision` / monotonic revision in `manifest.json` |
 | Logging | Structured logging (**structlog** or stdlib `logging` JSON) — no secrets in logs |
-| SOR git ops | **subprocess `git`** against the working tree (real commits, trailers, status); wrap in `GitSorAdapter` |
+| SOR git ops | **subprocess `git`** against the working tree (load/verify on happy path; agent applies bundles and commits SOR); wrap in `GitSorAdapter` |
 | Time / leases | stdlib `datetime` (UTC); SessionClaim default TTL **4h** per SDLC |
 
 ### In-process module map (from C4)
@@ -78,11 +80,12 @@ TransitionApi  → MCP tool handlers
 Orientation    → orient / WorkOrder priority
 Betting, Consent, Dispatch, Execution
 Knowledge, ProcessMemory, PlanIntegrity
-GitSorAdapter  → .circleai/ read-write + SOR commit
-PostgresAdapter (optional) → migration / projections / ops
+WorkspaceStore → PG working store hydrate/rehydrate (sync pivot S02+)
+GitSorAdapter  → .circleai/ load + verify (write/commit legacy until S11)
+PostgresAdapter (optional) → issues / migration / projections / ops
 ```
 
-Single consistency root: in-memory RepoPlan apply → dual-write files → one SOR commit → bump revision (PlanIntegrity).
+Target consistency root (agent-apply pivot): in-memory RepoPlan apply → return `file_bundle` → agent write + SOR commit → verify → bump revision (PlanIntegrity). Legacy path (until S11): dual-write files → MCP `sor_commit` → bump revision.
 
 ---
 
@@ -97,6 +100,8 @@ Single consistency root: in-memory RepoPlan apply → dual-write files → one S
 | Shape Up schema / CLI predecessor | Yes (existing) | Not CircleAI SOR; migration source |
 | Shape Up → `.circleai/` migration tooling | Yes | One-way export/transform into git SOR |
 | Optional projection of plan for SQL queries | Later | Must rebuild from git; never win over SOR |
+| MCP working store (session/cache) | Yes (sync pivot) | Non-authoritative; rehydrate from git on conflict; see [sync-impl.md](../../sync-impl.md) |
+| Issues (schema `circleai`) | Yes | Orthogonal to RepoPlan; see issues module |
 | MCP auth / multi-tenant | No | Out of v1 |
 | Authoritative pitch/slice/approval state | **No** | Violates SDLC “Explicitly out: External DB as CircleAI SOR” |
 
@@ -194,7 +199,7 @@ Extend the existing `.env` contract; every runtime variable stays documented in 
 |----------|---------|---------|
 | `POSTGRES_*` / `DATABASE_URL` | Compose, Alembic, migration/ops | Supporting Postgres |
 | `CIRCLEAI_REPO_ROOT` | MCP (optional) | Override git toplevel; default = process cwd / detection |
-| `CIRCLEAI_GIT_COMMITTER_NAME` / `EMAIL` | MCP SOR commits | Configured committer identity for `circleai:` commits |
+| `CIRCLEAI_GIT_COMMITTER_NAME` / `EMAIL` | Agent SOR commits (legacy MCP path until S11) | Configured committer identity for `circleai:` commits |
 | `CIRCLEAI_LEASE_TTL_SECONDS` | MCP | Override default 4h if needed |
 | Host-provided `actor` / `session_id` | Each MCP call | Not long-lived env secrets; injected per call |
 
