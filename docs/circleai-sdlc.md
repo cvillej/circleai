@@ -4,6 +4,8 @@ CircleAI is a bet-driven software development lifecycle for coding agents. It ke
 
 The end state of this process is a **per-repo MCP server** agents use as a **work dispatcher** over a **RepoPlan**: ask what is allowed, receive a **WorkOrder**, implement or wait on a human gate, then close with evidence. This document is the contract that MCP will enforce.
 
+CircleAI is a **HITL** control plane: humans consent to the plan, dispatch each slice, and publish via push; agents maximize deterministic work inside that envelope.
+
 Related reading: [SHAPEUP_SDLC.md](./SHAPEUP_SDLC.md) (prior Shape Up adaptation in this repo). CircleAI is a successor process, not a thin rename. The Shape Up Postgres substrate in this repo is a predecessor implementation, not the CircleAI source of record.
 
 ---
@@ -12,16 +14,18 @@ Related reading: [SHAPEUP_SDLC.md](./SHAPEUP_SDLC.md) (prior Shape Up adaptation
 
 1. **Shape before commit** — do not build until the pitch is shaped and bet.
 2. **Bet-driven, not calendar-driven** — focus is the active bet, not a 6-week cycle.
-3. **One session, one game** — implementation work is atomic: done means committed with verified evidence.
-4. **Capacity is a dial, not velocity** — a single global session capacity grows as models improve; there is no story-point velocity.
+3. **One session, one slice** — implementation work is atomic: done means product commit evidence verified and a separate SOR transition committed.
+4. **HITL at boundaries** — consent, dispatch, and publish are human; agents do deterministic work inside the envelope.
 5. **Decision log is memory** — durable why-records for process events outlive any chat session.
 6. **Agents execute only on bets** — intent and shaped pitches are not build permission.
 7. **Repo is SOR** — durable state is what is committed in git under human-readable `.circleai/`; chat is ephemeral; MCP is the mediated writer.
 8. **Fail fast, replan cheap** — discovery MUST be able to invalidate work without burning the bet by default.
 9. **WorkOrder over chatter** — MCP returns one decision-ready WorkOrder (action, args, pack, revision), not drip-fed fields across many getters.
-10. **ADRs constrain shaping** — accepted ADRs are inputs to pitch and game planning.
+10. **ADRs constrain shaping** — accepted ADRs are inputs to pitch and slice planning.
 11. **Durability at transitions** — SOR git commits attach to lifecycle transitions, not every draft field edit.
 12. **Host pairs with MCP** — MCP alone cannot stop file edits; git hook / CI enforcement is a required companion.
+13. **Slice = one session** — no capacity dial or weights in v1; too-big work is split, not rescored.
+14. **Plan ahead when you can** — prefer a shaped slice backlog; fill gaps when empty; ship when done-when is met.
 
 ---
 
@@ -31,32 +35,64 @@ Related reading: [SHAPEUP_SDLC.md](./SHAPEUP_SDLC.md) (prior Shape Up adaptation
 |-------------|-----|
 | Horizons H1 / H2 / H3 | Replaced by lifecycle names that state meaning |
 | Appetite / spend budgets | Bet is yes/no; end by ship or cut |
-| Velocity / story points | Replaced by global capacity dial + fit check |
+| Velocity / story points | No velocity; slice = one session closeout |
+| Global capacity dial (`C`) / slice weights (`w`) | v1 sizes by session fit; split when wrong |
 | Hill chart (uphill / downhill) | No partial progress states on work units |
-| PR as the process center | Agent **session** completes a **game**; git may still commit, but the SDLC does not orbit PR review |
+| PR as the process center | Human **dispatch** + **push** pace work; git may still use PRs, but the SDLC does not orbit PR review |
 | Timeboxed cycles as the core rhythm | Optional human overlay later; not required |
 | Cool-down as a named phase | Replaced by **no active bet** — hygiene, shaping, and betting gate only |
 | External DB as CircleAI SOR | RepoPlan lives in the host git repo under `.circleai/` |
 | Encrypted object store as v1 SOR default | Planning artifacts are plaintext and reviewable in git |
 | CRUD-shaped MCP (many getters/setters) | WorkOrder dispatcher; ≤3 tool calls around implementation |
 | Shelved pitch state | Pass keeps the pitch **shaped** with a decision-log entry |
-| Parallel multi-agent claims | v1 is repo-wide serial: at most one claimed game |
+| Parallel multi-agent claims | v1 is repo-wide serial: at most one claimed slice |
+| Auto-claim next slice after complete | Dispatch is HITL — human asks for the next slice |
+| Folding SOR into product commits | Product evidence and MCP SOR transition are always separate commits |
+
+---
+
+## HITL model
+
+Humans pace the system. Agents maximize work that does not cross a boundary.
+
+| Tier | Human answers | When |
+|------|---------------|------|
+| **Consent** | “Is this the plan envelope we’re allowed to build?” | Bet; material done-when / approach change; widen no-gos; cut; ADR accept / deprecate / supersede; ship |
+| **Dispatch** | “What’s the next unit of work to run now?” | Human asks for the next slice (`start_slice` only after that ask) |
+| **Publish** | “Is this outcome shared?” | Human **pushes** (product + SOR commits). Agent MAY local-commit. |
+| **Interrupt** | “Did the envelope break?” | Gap that can’t stay in-envelope; pivot; expand-scope feature; reshape / cut |
+
+**Not HITL** (deterministic / agent-ok inside the envelope): draft pitch fields and rabbit holes; draft ADRs as `proposed`; propose backlog order and gap-fill slices; split / abandon / blocked; assemble `orient` packs; detect empty-backlog outcomes.
+
+### Canonical human/agent loop
+
+```text
+[Human] plan + bet consent
+  → [Human] “next slice” (dispatch)
+  → [Agent] implement
+  → [Agent] local product commit(s) + CircleAI-Slice trailer
+  → [MCP] complete_slice → separate local SOR commit
+  → [Human] may dispatch again in the same tree (unpushed = warning, not a hard block)
+  → [Human] push when ready (publish)
+```
+
+After local `complete_slice`, `orient` MAY offer the next dispatch candidate. Unpushed commits SHOULD appear as WorkOrder warnings (e.g. `unpushed_commits`); they MUST NOT block the next dispatch in v1 (**publish policy B**).
 
 ---
 
 ## Lifecycle
 
 ```text
-intent → shaped → active → games… → shipped | cut
+intent → shaped → active → slices… → shipped | cut
 ```
 
 | Pitch state | Meaning | Agents may |
 |-------------|---------|------------|
 | **intent** | Direction or problem smell; not shaped | Help shape. Must not implement. |
 | **shaped** | Pitch ready to decide on: problem, approach, rabbit holes, no-gos, done-when | Must not implement. Waiting on bet gate. |
-| **active** | Explicit bet resolved; build permission on | Run **games** until ship or cut. |
+| **active** | Explicit bet resolved; build permission on | Run **slices** when human dispatches, until ship or cut. |
 | **shipped** | Done-when met (or accepted shipped outcome) | Bet closed. |
-| **cut** | Stop spending; keep completed games’ outcomes, drop the rest | Bet closed. Record why. |
+| **cut** | Stop spending; keep completed slices’ outcomes, drop the rest | Bet closed. Record why. |
 
 **Commitment line:** a pitch is committed only when it becomes **active** via a resolved bet gate. There is no separate “horizon” bucket. A **Bet** record is derived metadata (who approved, when, ship/cut outcome)—not a second parallel lifecycle.
 
@@ -72,6 +108,8 @@ A shaped pitch should make betting possible without inventing the project mid-fl
 - **No-gos** — explicit out-of-scope boundaries
 - **Done-when** — what “shipped” means
 
+Planning SHOULD also produce an initial **slice backlog** when practical. A thin backlog is allowed; empty backlog uses [gap fill](#slice-backlog).
+
 ---
 
 ## Business rules
@@ -86,17 +124,21 @@ flowchart TD
   pending -->|resolve_bet| activePitch[pitch_active]
   pending -->|resolve_pass| shaped
   pending -->|resolve_reshape| intent
-  activePitch --> startGame[start_game]
-  startGame --> session[agent_session]
-  session -->|trailer_commit| complete[complete_game]
+  activePitch --> awaitDispatch[await_dispatch]
+  awaitDispatch -->|human_asks| startSlice[start_slice]
+  startSlice --> session[agent_session]
+  session -->|product_trailer_commit| complete[complete_slice]
+  complete --> sorCommit[sor_transition_commit]
+  sorCommit --> awaitDispatch
   session -->|cannot_finish| failFast[fail_fast]
-  failFast -->|abandon_recut_blocked| startGame
+  failFast -->|abandon_split_blocked| awaitDispatch
   failFast -->|replan_bet| replanBet[replan_bet]
-  replanBet --> startGame
+  replanBet --> awaitDispatch
   failFast -->|reshape_or_cut| gateAgain[propose_gate]
-  complete --> more{done_when_met}
-  more -->|no| startGame
-  more -->|ship_or_cut| gateAgain
+  awaitDispatch --> emptyCheck{backlog_empty}
+  emptyCheck -->|fill_gap| awaitDispatch
+  emptyCheck -->|done_when_met| gateAgain
+  emptyCheck -->|needs_replan| gateAgain
   gateAgain -->|ship| shipped[shipped]
   gateAgain -->|cut| cut[cut]
   shipped --> noBet[no_active_bet]
@@ -111,16 +153,17 @@ flowchart TD
 - **intent** and **shaped** MUST NOT be treated as build permission.
 - Becoming **shaped** MUST NOT auto-create a bet.
 - Agents MAY `propose_gate` for a bet; they MUST NOT self-authorize via `resolve_gate` unless operator policy explicitly allows it.
+- Agents MUST NOT claim or start a slice until the human **dispatches** (asks for the next slice). Completing a slice MUST NOT auto-claim the next one.
 
 ### Approvals / gates
 
 - Human-sensitive decisions use a **PendingApproval** queue under `.circleai/approvals/`.
-- Gate kinds: `bet` | `pass` | `reshape` | `ship` | `cut` | `capacity` | `adr_accept` | `adr_deprecate` | `adr_supersede`.
+- Gate kinds: `bet` | `pass` | `reshape` | `ship` | `cut` | `adr_accept` | `adr_deprecate` | `adr_supersede`.
 - `propose_gate` writes a pending approval, decision-logs the proposal, and returns a WorkOrder (`wait_for_approval` or non-implementation work).
 - `resolve_gate` is the human (or policy-allowed) resolution path — approve, reject, or amend rationale.
-- **Bet** defaults to human resolve. Other kinds MAY be auto-resolved only under explicit operator policy.
+- **Bet**, **ship**, and **cut** default to human resolve. ADR status kinds MAY be auto-resolved only under explicit operator policy.
 - Until a blocking approval resolves, `orient` MUST NOT recommend implementation WorkOrders.
-- Ship and cut use the same propose/resolve pattern as bet.
+- Material changes to **done-when** or **approach**, or widening **no-gos**, require consent (gate or `replan_bet` rules below)—not silent agent expansion.
 
 ### Betting gate
 
@@ -129,44 +172,54 @@ flowchart TD
 - At most **one active** pitch/bet in the repo plan.
 - A new bet MUST NOT be placed while another pitch is **active**.
 - If pitch dependencies exist, a pitch MUST NOT be bet until dependencies are satisfied (shipped).
-- **Pass** MUST NOT create games; pitch stays **shaped**; decision log records “not now.”
+- **Pass** MUST NOT create slices; pitch stays **shaped**; decision log records “not now.”
 - **Reshape** MUST return the pitch to **intent** (or non-bettable shaping work).
 - Closing an active pitch MUST be **ship** or **cut** via gate — no silent abandon that leaves an active bet.
 
-### Games and sessions
+### Slices and sessions
 
-- Games MUST belong to the active pitch; agents MUST NOT start or complete games without an active bet.
-- At most **one claimed game** at a time (repo-wide serial; parallel agents are out of v1).
-- `start_game` atomically shapes the next game (if needed) and claims it with a SessionClaim lease.
-- A game MUST NOT start unless `w ≤ C`.
-- **done ⇒ committed**: a game MUST NOT be marked done without a verified product commit carrying `CircleAI-Game: <game_id>` after claim time.
+- Slices MUST belong to the active pitch; agents MUST NOT start or complete slices without an active bet **and** human dispatch for that claim.
+- At most **one claimed slice** at a time (repo-wide serial; parallel agents are out of v1).
+- `start_slice` claims the next backlog slice (or the human-accepted gap-fill slice) with a SessionClaim lease. It MUST NOT invent build permission.
+- A slice is **one session closeout**: completable as one dispatched session. There is no weight or global capacity dial in v1.
+- If a slice cannot fit one session, use `split_slice` (or `fail_fast` split path)—not numeric rescoring.
+- **done ⇒ committed**: a slice MUST NOT be marked done without (1) a verified **product** commit carrying `CircleAI-Slice: <slice_id>` after claim time, and (2) a separate MCP **SOR transition** commit for `complete_slice`.
 - Partial or unfinished session work MUST NOT be marked done; recovery uses [Fail-fast and replan](#fail-fast-and-replan), not silent done.
-- Completed and **superseded** games are **immutable** history.
-- Games MUST respect pitch **no-gos**; work that violates no-gos MUST NOT be completed as success.
-- The next game is shaped **just-in-time**; full upfront decomposition is not required.
-- Every **SessionClaim** MUST carry a lease (`holder`, `expires_at`); expired or abandoned claims MUST be recoverable without marking the game done.
-- Path hints on a game are **advisory** in the planning pack; they are not hard path locks in v1.
+- Completed and **superseded** slices are **immutable** history.
+- Slices MUST respect pitch **no-gos**; work that violates no-gos MUST NOT be completed as success.
+- Every **SessionClaim** MUST carry a lease (`holder`, `expires_at`); expired or abandoned claims MUST be recoverable without marking the slice done.
+- Path hints on a slice are **advisory** in the planning pack; they are not hard path locks in v1.
+- Each slice SHOULD carry its own **done-when** slice criteria in the planning pack.
 
-### Capacity
+### Slice backlog
 
-- `C` is a **single global** dial for the repo. Default `C = 1`.
-- Raising or lowering `C` MUST NOT rewrite completed games. Meaningful capacity changes go through `propose_gate(kind=capacity)` unless policy allows direct `capacity_set`.
-- Recommended weights: `0.25 | 0.5 | 1` (quarter / half / full session at current `C`). Other `w` values REQUIRE a rationale string.
-- Finer cuts use `w < C`, not a second dial.
-- When `w` was wrong at shape time, agents MUST use `recut_game` or `blocked` — not pretend the game fits `C`.
+- An active pitch has an ordered **slice backlog**.
+- **Prefer planned backlog** when items exist: human-centric planning shapes slices up front; bet consent covers the envelope (and typically the initial backlog).
+- **JIT is normal when thin**: a full upfront backlog is optional, not required.
+- When the backlog is **empty**, `orient` / next-dispatch MUST return exactly one typed outcome (hybrid policy **C**):
+  1. **`fill_gap`** — pitch done-when unmet; propose one or more in-envelope slices (no-gos / done-when respected). Human dispatches to run; consent only if the proposal stretches the envelope.
+  2. **`ready_to_ship`** — pitch done-when met → `propose_gate(kind=ship)`.
+  3. **`needs_replan`** — cannot honestly add a slice without changing approach, done-when, or no-gos → consent / replan / reshape / cut.
+  4. **`idle`** — no active bet → shaping or stop.
+- Empty backlog MUST NOT silently idle while a pitch is **active** and done-when is unmet.
+
+### Mid-flight additions and pivots
+
+- **New feature mid-slice (default):** finish or split the current slice; if it fits the bet, enqueue/reorder backlog slices and continue; if it expands the bet (new done-when, widen no-gos), capture as intent or gated expansion — consent before scheduling as authorized work.
+- **Pivot:** `replan_bet` patches allowed fields, supersedes open/claimed slices, rebuilds backlog; keep pitch **active** when still the same bet. If no longer bettable: `propose_gate` toward reshape or cut.
+- **Capture cheap, schedule explicitly, interrupt only when the current slice is wrong.**
 
 ### Decision log
 
 - Bet, pass, and reshape MUST be decision-logged (proposal and resolution).
 - Ship and cut MUST be decision-logged.
-- Intentional capacity changes MUST be decision-logged.
-- Fail-fast and replan actions (`abandon_claim`, `recut_game`, `replan_bet`, `reshape_active`) MUST be decision-logged.
+- Fail-fast and replan actions (`abandon_claim`, `split_slice`, `replan_bet`, `reshape_active`, gap-fill proposals that change schedule) MUST be decision-logged.
 - The decision log is **append-only**.
 - The decision log records **process events**; it MUST NOT substitute for [ADRs](#adrs-in-planning).
 
 ### ADRs in planning
 
-- Shaping a pitch or next game MUST consult **accepted ADRs** in scope via the WorkOrder planning pack.
+- Shaping a pitch or next slice MUST consult **accepted ADRs** in scope via the WorkOrder planning pack.
 - Work that violates an accepted ADR MUST NOT proceed without supersede/deprecation via gate, or an explicit logged exception.
 - Agents MAY draft ADRs (`proposed`) via `adr_write`.
 - **accept**, **deprecate**, and **supersede** MUST go through `propose_gate` / `resolve_gate` unless a narrow operator policy allowlists auto-resolve.
@@ -175,12 +228,13 @@ flowchart TD
 ### RepoPlan and sync
 
 - The **RepoPlan** source of record is the host git repo under plaintext `.circleai/`.
-- **Durable transitions** MUST commit SOR changes to git as part of the mutating tool: `start_game`, `complete_game`, state-changing `fail_fast`, `resolve_gate`, and ADR status changes that affect an active bet.
-- **Soft drafts** (pitch drafting, rabbit-hole notes, proposed ADR text) MAY remain `draft_local` without blocking `orient` or further drafting.
+- **Durable transitions** MUST commit SOR changes to git as part of the mutating tool: `start_slice`, `complete_slice`, state-changing `fail_fast`, `resolve_gate`, and ADR status changes that affect an active bet.
+- **Soft drafts** (pitch drafting, rabbit-hole notes, proposed ADR text, backlog draft edits) MAY remain `draft_local` without blocking `orient` or further drafting.
 - Dirty classes: `clean` | `draft_local` | `transition_pending` | `conflict`. Only `transition_pending` and `conflict` block further **transitions**; reads and drafting still work.
 - Agents MUST NOT hand-edit `.circleai/` except via a documented escape hatch; normal mutations go through MCP.
 - Mutations MUST use **expected_revision** optimistic concurrency; mismatch MUST return a conflict reload pack (fresh revision + WorkOrder), not a bare error.
 - `orient` on a fresh clone or new session MUST restore the full plan from git HEAD.
+- Local `complete_slice` success does **not** require push. Publish is human push. `orient` SHOULD warn when the branch is ahead of its upstream (`unpushed_commits`) but MUST NOT hard-block the next dispatch under v1 policy B.
 
 ### WorkOrder priority (`orient`)
 
@@ -188,95 +242,103 @@ flowchart TD
 
 1. **`transition_pending` or `conflict`** → recovery WorkOrder (`retry_transition`, `fix_tree`, or `orient_reload`)
 2. **Expired claim** → `reclaim_or_abandon` with both actions prefilled
-3. **Open claimed game** on the active pitch → run or `complete_game` that game
-4. **Active pitch, no claimed game** → `start_game` (fit to `C`; pack embedded)
-5. **Pending approval blocking progress** → `wait_for_approval` (or non-implementation work that does not bypass the gate)
-6. **No active bet, shaped pitch ready** → `propose_gate` (bet / pass / reshape — never auto-bet)
-7. **Otherwise** → shaping (`pitch_upsert` / `pitch_mark_shaped`), ADR draft, hygiene, or idle with an explicit reason
+3. **Open claimed slice** on the active pitch → continue session or `complete_slice`
+4. **Active pitch, no claimed slice, backlog non-empty** → `await_dispatch` (prefilled next slice; do not claim until human asks)
+5. **Active pitch, backlog empty** → `fill_gap` | `ready_to_ship` | `needs_replan` per [Slice backlog](#slice-backlog)
+6. **Pending approval blocking progress** → `wait_for_approval` (or non-implementation work that does not bypass the gate)
+7. **No active bet, shaped pitch ready** → `propose_gate` (bet / pass / reshape — never auto-bet)
+8. **Otherwise** → shaping (`pitch_upsert` / `pitch_mark_shaped`), ADR draft, hygiene, or `idle` with an explicit reason
 
-Bet placement is a gate, never a side effect of shaping.
+Bet placement is a gate, never a side effect of shaping. Slice claim is dispatch-gated, never a side effect of `complete_slice`.
 
 ### Ship and cut
 
 - **Ship** only when done-when is met (or an explicitly accepted shipped outcome is recorded), via `propose_gate` / `resolve_gate`.
-- **Cut** keeps outcomes from completed games, marks unfinished remainder appropriately, and drops the rest; rationale MUST be recorded in the decision log.
+- **Cut** keeps outcomes from completed slices, marks unfinished remainder appropriately, and drops the rest; rationale MUST be recorded in the decision log.
 
 ### Fail-fast and replan
 
-- Agents MUST NOT leave a game **claimed** indefinitely; unresolved claims MUST use `abandon_claim`, `recut_game`, `blocked`, `replan_bet`, `reshape_active`, or **cut** (via gate).
-- `replan_bet` MUST keep the pitch **active**, MAY patch allowed pitch fields, MUST move open/claimed games to **`superseded`**, and MUST NOT rewrite completed games.
+- Agents MUST NOT leave a slice **claimed** indefinitely; unresolved claims MUST use `abandon_claim`, `split_slice`, `blocked`, `replan_bet`, `reshape_active`, or **cut** (via gate).
+- `split_slice` MUST move the too-large open/claimed slice to **`superseded`**, enqueue smaller open slices, and decision-log why.
+- `replan_bet` MUST keep the pitch **active**, MAY patch allowed pitch fields, MUST move open/claimed slices to **`superseded`**, and MUST NOT rewrite completed slices.
 - `reshape_active` MUST decision-log rationale, MUST go through `propose_gate` when returning to shaping or cutting, and MUST NOT silently abandon an active bet.
 - **Cut** remains available when discovery shows the bet should stop; replan paths exist so cut is not the only escape hatch.
 
 ### Host enforcement
 
-MCP rejection of `start_game` / `complete_game` is necessary but not sufficient. Hosts MUST pair MCP with:
+MCP rejection of `start_slice` / `complete_slice` is necessary but not sufficient. Hosts MUST pair MCP with:
 
 - A **git hook and/or CI check** that:
-  - When an active pitch and claimed game exist: product commits (non-`.circleai/`-only) SHOULD carry `CircleAI-Game: <claimed_game_id>`, or be rejected per policy.
+  - When an active pitch and claimed slice exist: product commits (non-`.circleai/`-only) SHOULD carry `CircleAI-Slice: <claimed_slice_id>`, or be rejected per policy.
   - When **no** active bet: product commits that are not on an allowlisted hygiene path (docs-only / chore policy, configurable) SHOULD be rejected.
 - Pure `.circleai/` control commits from MCP transitions are always allowed.
-- Agent rules SHOULD treat MCP `orient` as mandatory before product work.
+- Agent rules SHOULD treat MCP `orient` as mandatory before product work, and MUST NOT start a slice without human dispatch.
 
 ---
 
 ## Bet
 
-A **bet** is permission to build a shaped pitch through games, with an obligation to **ship** or **cut**. It is not an estimate or appetite budget — it is the ignition switch on the control plane. In SOR terms, resolving a bet gate moves the Pitch to **active** and creates a derived Bet record.
+A **bet** is permission to build a shaped pitch through slices, with an obligation to **ship** or **cut**. It is not an estimate or appetite budget — it is the ignition switch on the control plane. In SOR terms, resolving a bet gate moves the Pitch to **active** and creates a derived Bet record.
 
 | Before bet | After bet |
 |------------|-----------|
 | Pitch is a candidate (**shaped**) | Pitch is **active** (authorized work) |
-| Agents must not implement | Agents run games |
+| Agents must not implement | Humans may dispatch slices; agents run them |
 | Failure mode is “bad pitch” | End states are ship or cut |
 
 ### Betting-gate choices
 
 | Choice | Meaning | Impact |
 |--------|---------|--------|
-| **Bet** | Commit to build | Games allowed; this bet takes focus |
-| **Pass** | Not now | Stays **shaped**; no games; can bet later |
-| **Reshape** | Not bettable yet | Back to **intent** / shaping; no games |
+| **Bet** | Commit to build | Slices allowed; this bet takes focus |
+| **Pass** | Not now | Stays **shaped**; no slices; can bet later |
+| **Reshape** | Not bettable yet | Back to **intent** / shaping; no slices |
 
 ### Who places bets
 
-Default: a human resolves `propose_gate(kind=bet)` via `resolve_gate`. Agents may propose and draft rationale. See [Approvals / gates](#approvals--gates) and [Build permission](#build-permission).
+Default: a human resolves `propose_gate(kind=bet)` via `resolve_gate`. Agents may propose and draft rationale. See [Approvals / gates](#approvals--gates) and [Build permission](#build-permission). Planning is human-centric; bet resolution is **consent**.
 
 ### How a bet ends
 
 | End | Meaning |
 |-----|---------|
-| **Ship** | Done-when is met (or an accepted shipped slice is declared done) |
-| **Cut** | Stop; retain what completed games already committed; drop the remainder; log why |
+| **Ship** | Done-when is met (or an accepted shipped outcome is declared done) |
+| **Cut** | Stop; retain what completed slices already committed; drop the remainder; log why |
 
-There is no appetite clock. After each game, the system remains on the same active pitch until ship or cut — unless [replan](#fail-fast-and-replan) changes scope while the bet stays active.
+There is no appetite clock. After each slice, the system remains on the same active pitch until ship or cut — unless [replan](#fail-fast-and-replan) changes scope while the bet stays active. The next slice still waits on human **dispatch**.
 
 ---
 
-## Game
+## Slice
 
-A **game** is the atomic unit of implementation work: one agent session, no hill phases, **done means committed** with trailer evidence.
+A **slice** is the atomic unit of implementation work: one human-dispatched agent session, no hill phases, **done means** verified product trailer evidence **plus** a separate MCP SOR transition commit.
 
 ```text
 Active pitch
-  └── Games (just-in-time, fit to C)
-        └── start_game → session → product commit(s) + CircleAI-Game trailer → complete_game
+  └── Slice backlog (planned and/or gap-filled, ordered)
+        └── human dispatch → start_slice → session → product commit(s) + CircleAI-Slice trailer
+              → complete_slice → separate SOR commit → await next dispatch
 ```
 
-### Just-in-time shaping
+### Session-sized by definition
 
-1. Resolve bet gate → pitch **active**
-2. `orient` returns WorkOrder `start_game` with planning pack (pitch, ADRs, capacity rubric, recent decisions)
-3. `start_game` shapes **only the next game** to fit `C` (if none open) and claims it
-4. Session implements, commits with `CircleAI-Game: <game_id>`, calls `complete_game`
-5. MCP verifies trailer evidence, marks done, commits SOR transition, returns next WorkOrder
-6. Repeat until ship or cut gate
+- No global capacity dial and no slice weights in v1.
+- A slice MUST be shaped to finish in one dispatched session (one closeout).
+- Prefer one logical product commit set, not an open-ended branch; multiple product commits are allowed.
+- When judgment was wrong, use `split_slice` or `blocked` — do not mark done.
 
-When capacity rises, future games can be larger. Unfinished work MUST be re-cut via `recut_game` or `replan_bet`. See [Games and sessions](#games-and-sessions).
+### Just-in-time and planned shaping
+
+1. Resolve bet gate → pitch **active** (optional initial backlog already shaped)
+2. `orient` returns `await_dispatch` with the next backlog slice (or empty-backlog outcome)
+3. Human asks for the next slice → `start_slice` claims it (lease + suggested trailer)
+4. Session implements; agent local-commits product work with `CircleAI-Slice: <slice_id>`
+5. `complete_slice` verifies product trailer evidence, marks done, creates a **separate** SOR transition commit, returns next WorkOrder (`await_dispatch`, `fill_gap`, `ready_to_ship`, etc.)
+6. Human may dispatch again and/or push
 
 ### Session failure
 
-If a session cannot finish the claimed game, use [Fail-fast and replan](#fail-fast-and-replan) — do not mark done. Invariant: **done ⇒ committed complete work with trailer evidence.**
+If a session cannot finish the claimed slice, use [Fail-fast and replan](#fail-fast-and-replan) — do not mark done. Invariant: **done ⇒ product trailer evidence + separate SOR complete commit.**
 
 ---
 
@@ -286,9 +348,9 @@ Discovery during a session is normal. CircleAI treats replanning as a first-clas
 
 | Action | When | Effect |
 |--------|------|--------|
-| `abandon_claim` | Session cannot or will not finish | Release claim; game returns to `open` (or `abandoned` if discarded without superseding definition); no done |
-| `recut_game` | `w` wrong or scope wrong | Prior open/claimed game → **`superseded`**; create a smaller or different open game; log why |
-| `blocked` | External dependency or unknown | Game marked blocked; decision-log why; no done |
+| `abandon_claim` | Session cannot or will not finish | Release claim; slice returns to `open` (or `abandoned` if discarded without superseding definition); no done |
+| `split_slice` | Slice too large for one session / scope wrong | Prior open/claimed slice → **`superseded`**; enqueue smaller open slices; log why |
+| `blocked` | External dependency or unknown | Slice marked blocked; decision-log why; no done |
 | `replan_bet` | Mid-bet discovery changes approach or done-when | Pitch stays **active**; patch allowed fields; open/claimed → **`superseded`**; completed stay immutable |
 | `patch_pitch` | Clarifications while shaped or active | Update allowed fields per pitch state rules |
 | `reshape_active` | Pitch no longer bettable as-is | `propose_gate` toward reshape (→ intent) or **cut**; MUST decision-log; no silent abandon |
@@ -296,18 +358,18 @@ Discovery during a session is normal. CircleAI treats replanning as a first-clas
 
 ```mermaid
 stateDiagram-v2
-  [*] --> open: start_game_shapes
-  open --> claimed: start_game_claims
-  claimed --> done: complete_game
+  [*] --> open: backlog_or_gap_fill
+  open --> claimed: start_slice_on_dispatch
+  claimed --> done: complete_slice
   claimed --> open: abandon_claim
-  claimed --> superseded: recut_game
-  open --> superseded: recut_game
+  claimed --> superseded: split_slice
+  open --> superseded: split_slice
   claimed --> blocked: blocked
   open --> superseded: replan_bet
   claimed --> superseded: replan_bet
   open --> cut: cut_bet
   claimed --> cut: cut_bet
-  blocked --> open: recut_game
+  blocked --> open: split_slice
   blocked --> cut: cut_bet
   blocked --> superseded: replan_bet
   done --> [*]
@@ -324,34 +386,15 @@ stateDiagram-v2
 | No-gos | MAY patch | MAY tighten; MUST NOT silently widen |
 | Done-when | MAY patch | MAY patch via `replan_bet` with decision log |
 
-Completed games remain immutable. Open and claimed games become **`superseded`** under `replan_bet` or `recut_game` — never silently deleted.
+Completed slices remain immutable. Open and claimed slices become **`superseded`** under `replan_bet` or `split_slice` — never silently deleted.
 
----
-
-## Global capacity dial
-
-Models improve; maximum useful chunk size grows with no known upper bound. CircleAI models capacity as an **open scale**, not a closed enum.
-
-```text
-session_capacity C ∈ positive number   # single global dial; default 1; no maximum
-game.weight      w ∈ positive number   # set when the game is shaped
-start allowed  ⟺  w ≤ C
-```
-
-### Rubric
-
-- `w` is the fraction of **one focused session** at current `C`.
-- A game MUST be completable as one closeout (trailer evidence); prefer one logical product commit set, not an open-ended branch.
-- Recommended discrete weights: **`0.25`**, **`0.5`**, **`1`**. Other values REQUIRE a rationale on `start_game`.
-- Planning packs MUST include this one-line rubric so agents share meaning.
-
-Capacity is not velocity, not a promise that every game has weight exactly `C`, and not a bet-level budget. When judgment was wrong, use `recut_game` or `blocked` — do not force completion. See [Capacity](#capacity).
+Use **`abandoned`** when a slice definition is discarded without a superseding split/replan replacement; use return-to-**`open`** when the same slice may be retried later.
 
 ---
 
 ## Decision log
 
-Append-only record of **process and control-plane events** that future agents and humans must not rediscover from chat: gate proposals and resolutions (bet / pass / reshape / ship / cut / capacity / ADR status), fail-fast and replan actions, meaningful in-game tradeoffs, no-go clarifications, and capacity changes.
+Append-only record of **process and control-plane events** that future agents and humans must not rediscover from chat: gate proposals and resolutions (bet / pass / reshape / ship / cut / ADR status), fail-fast and replan actions, gap-fill scheduling, no-go clarifications, and dispatch-relevant schedule changes.
 
 The decision log is **not** an ADR registry. Durable architecture choices live in [ADRs](#adrs-in-planning).
 
@@ -391,8 +434,8 @@ proposed → accepted → deprecated | superseded
 
 ### Planning rules
 
-- WorkOrder planning packs MUST include accepted ADRs relevant to the active pitch or next game.
-- `start_game` MUST NOT ignore accepted ADRs in scope.
+- WorkOrder planning packs MUST include accepted ADRs relevant to the active pitch or next slice.
+- `start_slice` MUST NOT ignore accepted ADRs in scope.
 - Violating an accepted ADR requires gate-resolved supersede/deprecation plus decision log — not silent override.
 - ADRs are stored as plaintext markdown in `.circleai/adrs/`, not only in chat.
 
@@ -404,12 +447,12 @@ proposed → accepted → deprecated | superseded
 RepoPlan (revision / git commit SHA)
   Pitch (intent | shaped | active | shipped | cut)
     └── Bet (derived: permission + ship/cut metadata)   # at most one active pitch
-          └── Game (open | claimed | done | cut | blocked | abandoned | superseded)
-                └── SessionClaim (lease: holder, expires_at)
+          └── Slice backlog (ordered)
+                └── Slice (open | claimed | done | cut | blocked | abandoned | superseded)
+                      └── SessionClaim (lease: holder, expires_at)
   Approval (pending | approved | rejected)              # gate queue
   ADR (proposed | accepted | deprecated | superseded)
   DecisionLog (append-only process events)
-  Capacity (single global C; default 1)
 ```
 
 | Entity | Role |
@@ -417,13 +460,12 @@ RepoPlan (revision / git commit SHA)
 | **RepoPlan** | Versioned aggregate of all SDLC state; `revision` + git commit SHA are the durability barrier for transitions |
 | **Pitch** | Lifecycle SOR (`intent` → `shaped` → `active` → `shipped` \| `cut`) |
 | **Bet** | Derived build-permission record on an active/shipped/cut pitch; at most one active |
-| **Game** | Session-sized atomic work unit under an active pitch |
-| **SessionClaim** | Lease binding one runtime session (`holder`) to one claimed game |
-| **Approval** | Pending or resolved gate (`bet`, `pass`, `reshape`, `ship`, `cut`, `capacity`, ADR status) |
+| **Slice** | Session-sized atomic work unit under an active pitch; human-dispatched |
+| **SessionClaim** | Lease binding one runtime session (`holder`) to one claimed slice |
+| **Approval** | Pending or resolved gate (`bet`, `pass`, `reshape`, `ship`, `cut`, ADR status) |
 | **ADR** | Statused architecture decision used when planning |
 | **DecisionLog** | Append-only process events — not ADRs |
-| **Capacity** | Global session dial `C` |
-| **WorkOrder** | MCP response: next action, args, optional pack, revision, dirty class |
+| **WorkOrder** | MCP response: next action, args, optional pack, revision, dirty class, warnings |
 
 Pitch dependencies may order *what can be bet*. They do not replace the bet gate.
 
@@ -435,10 +477,11 @@ Every primary MCP response includes:
 |-------|---------|
 | `revision` | Current RepoPlan revision |
 | `dirty` | `clean` \| `draft_local` \| `transition_pending` \| `conflict` |
-| `action` | Enum of next step (`start_game`, `complete_game`, `propose_gate`, `wait_for_approval`, `pitch_upsert`, `reclaim_or_abandon`, `retry_transition`, `idle`, …) |
+| `action` | Enum of next step (`await_dispatch`, `start_slice`, `complete_slice`, `fill_gap`, `propose_gate`, `wait_for_approval`, `pitch_upsert`, `reclaim_or_abandon`, `retry_transition`, `ready_to_ship`, `needs_replan`, `idle`, …) |
 | `args` | Prefilled arguments for that action |
 | `rationale` | Plain-language why |
-| `pack` | Optional planning pack (pitch fields, deps, accepted ADRs, capacity rubric, recent decisions, open games, no-gos, done-when, advisory path hints) |
+| `pack` | Optional planning pack (pitch fields, deps, accepted ADRs, recent decisions, backlog, no-gos, done-when, advisory path hints) |
+| `warnings` | Optional advisories (e.g. `unpushed_commits`); must not be required to proceed under policy B |
 | `recovery` | Optional fix steps when dirty is `transition_pending` or `conflict` |
 
 ---
@@ -454,7 +497,7 @@ State lives under `.circleai/` in the target repo:
 ```text
 .circleai/
   manifest.json           # revision, indexes, content hashes
-  plan.json               # machine state: pitches, bets/games, capacity, claims
+  plan.json               # machine state: pitches, bets/slices, claims, backlog order
   pitches/<id>.md         # human-readable pitch
   adrs/<id>.md            # human-readable ADRs
   decisions/<utc>-<id>.md # append-only decision log entries
@@ -470,27 +513,30 @@ State lives under `.circleai/` in the target repo:
 | Rule | Requirement |
 |------|-------------|
 | Durability | A git commit is the durability barrier for **transitions** |
-| Commit-on-transition | Durable mutators persist SOR as part of success (`start_game`, `complete_game`, state-changing `fail_fast`, `resolve_gate`, ADR status affecting active bet) |
+| Commit-on-transition | Durable mutators persist SOR as part of success (`start_slice`, `complete_slice`, state-changing `fail_fast`, `resolve_gate`, ADR status affecting active bet) |
 | Soft drafts | Drafting MAY leave `draft_local` without blocking `orient` or further drafts |
 | Orient on start | `orient` loads from working tree / HEAD and returns a WorkOrder |
 | Dirty classes | `transition_pending` / `conflict` block further transitions; `draft_local` does not |
 | Concurrency | Mutations MUST send `expected_revision`; mismatch → conflict reload pack (revision + WorkOrder) |
 | Failure | Failed transition commit MUST leave recoverable `transition_pending` with `recovery` steps; MUST NOT report transition success if SOR is not durable |
+| Publish | Human push shares local commits; not required for local `complete_slice` success |
 
 ### Product commits vs SOR commits
 
-- **Game completion** requires verified **product** commit evidence (`CircleAI-Game: <game_id>` trailer) as part of `complete_game`.
-- **SOR transition commit** records plan state (game done, decision log, approvals, etc.).
-- Allowed: product commit(s) first, then SOR commit in the same MCP flow; or adjacent commits. MCP MUST verify product evidence before marking a game done.
+- **Slice completion** requires verified **product** commit evidence (`CircleAI-Slice: <slice_id>` trailer) **and** a **separate** MCP SOR transition commit. v1 MUST NOT fold `.circleai/` into the product commit (policy **A**).
+- **SOR transition commit** records plan state (slice done, decision log, approvals, etc.).
+- Order: product commit(s) with trailer first; then SOR commit from `complete_slice`. MCP MUST verify product evidence before marking a slice done and committing SOR.
+- No amend of product commits to attach SOR. No squash-required closeout.
 - Suggested SOR commit message: `circleai: <action> [<revision>]`.
+- Humans SHOULD push product and SOR commits together when publishing.
 
 ### Product commit trailer
 
 ```text
-CircleAI-Game: <game_id>
+CircleAI-Slice: <slice_id>
 ```
 
-At least one commit after claim time MUST include this trailer for `complete_game` to succeed.
+At least one **product** commit after claim time MUST include this trailer for `complete_slice` to succeed. The SOR commit MUST NOT be the sole carrier of slice evidence.
 
 ---
 
@@ -502,11 +548,11 @@ Agents interact with a **small WorkOrder surface**. Prefer rich returns over man
 
 | Tool | Purpose |
 |------|---------|
-| `orient` | Load plan; return one WorkOrder (replaces sync_pull + status + whats_next; embeds pack when needed) |
-| `start_game` | Atomic shape-next (if needed) + claim; returns game id, lease, suggested trailer, revision, next WorkOrder |
-| `complete_game` | Verify trailer evidence; mark done; SOR transition; return next WorkOrder |
-| `fail_fast` | `abandon_claim` \| `recut_game` \| `blocked` \| `replan_bet` \| `reshape_active` → next WorkOrder |
-| `propose_gate` | Create PendingApproval (`bet` \| `pass` \| `reshape` \| `ship` \| `cut` \| `capacity` \| ADR status kinds) |
+| `orient` | Load plan; return one WorkOrder (embeds pack when needed; may include `unpushed_commits` warning) |
+| `start_slice` | Claim next/agreed slice on **human dispatch**; returns slice id, lease, suggested trailer, revision, next WorkOrder |
+| `complete_slice` | Verify product trailer evidence; mark done; **separate** SOR transition commit; return next WorkOrder (never auto-claims next slice) |
+| `fail_fast` | `abandon_claim` \| `split_slice` \| `blocked` \| `replan_bet` \| `reshape_active` → next WorkOrder |
+| `propose_gate` | Create PendingApproval (`bet` \| `pass` \| `reshape` \| `ship` \| `cut` \| ADR status kinds) |
 | `resolve_gate` | Human/policy resolution of a pending approval |
 
 ### Secondary tools (when WorkOrder asks)
@@ -516,15 +562,15 @@ Agents interact with a **small WorkOrder surface**. Prefer rich returns over man
 | `pitch_upsert` | Create/update intent or shaped fields (state machine enforced) |
 | `pitch_mark_shaped` | intent → shaped only when required fields present |
 | `patch_pitch` | Allowed-field patches per shaped vs active rules |
+| `backlog_upsert` | Create/reorder/update open slices on the active (or shaped) pitch |
 | `adr_write` | Create/update ADR drafts (`proposed`); status transitions via gate |
-| `capacity_set` | Set global `C` when policy allows; otherwise use `propose_gate(kind=capacity)` |
 
 Happy path does **not** require standalone `sync_pull`, `plan_status`, `whats_next`, `planning_pack`, or `sync_push`. Those concerns are folded into `orient` and transition mutators.
 
 ### Canonical agent loop
 
 ```text
-orient → start_game → implement → git commit (+ CircleAI-Game trailer) → complete_game → …
+orient → (await human dispatch) → start_slice → implement → git product commit(s) (+ CircleAI-Slice trailer) → complete_slice → …
 ```
 
 Gate path:
@@ -536,29 +582,30 @@ orient → propose_gate → (human resolve_gate) → orient → …
 Failure path:
 
 ```text
-fail_fast(abandon|recut|blocked|replan|reshape) → WorkOrder in response
+fail_fast(abandon|split|blocked|replan|reshape) → WorkOrder in response
 ```
 
-Target: **≤3 tool calls** around implementation (`orient`, `start_game`, `complete_game`).
+Target: **≤3 tool calls** around implementation (`orient`, `start_slice`, `complete_slice`), after the human has dispatched.
 
-### Commit handshake (`complete_game`)
+### Commit handshake (`complete_slice`)
 
-1. `start_game` returns `game_id`, lease, suggested trailer `CircleAI-Game: <game_id>`, and this game’s done-when slice.
-2. Agent may make multiple commits; **at least one** commit after claim includes the trailer.
-3. `complete_game({ game_id, head_sha?, expected_revision, session_id })` verifies:
+1. `start_slice` returns `slice_id`, lease, suggested trailer `CircleAI-Slice: <slice_id>`, and this slice’s done-when criteria.
+2. Agent may make multiple **product** commits; **at least one** commit after claim includes the trailer.
+3. `complete_slice({ slice_id, head_sha?, expected_revision, session_id })` verifies:
    - claim held by `session_id` or reclaimable (expired lease rules)
-   - commit reachable from HEAD (or provided SHA) with matching trailer
+   - product commit reachable from HEAD (or provided SHA) with matching trailer
    - commit is after claim time
-4. Game marked `done`; verified SHA stored; decision log appended if needed; SOR transition committed.
-5. Next WorkOrder returned (often another `start_game` or `propose_gate` for ship).
+   - commit is not a pure `.circleai/`-only SOR commit
+4. Slice marked `done`; verified SHA stored; decision log appended if needed; **separate** SOR transition committed by MCP.
+5. Next WorkOrder returned — typically `await_dispatch`, `fill_gap`, or `ready_to_ship` / `propose_gate` for ship. NEVER an auto-claimed next slice.
 
-Path hints are advisory only in v1. A game MUST NOT be marked done if trailer verification fails. Amend is not required; squash/rebase after done is a human concern.
+Path hints are advisory only in v1. A slice MUST NOT be marked done if trailer verification fails or the SOR commit fails. Amend is not required; squash/rebase of unpushed local history before publish is a human concern. After push, treat evidence history as shared.
 
 ### Claim lease
 
-- Every `start_game` claim creates a **SessionClaim** with `holder` = client **session id** (stable for the chat/runtime; hosts SHOULD pass a stable key) and `expires_at`.
+- Every `start_slice` claim creates a **SessionClaim** with `holder` = client **session id** (stable for the chat/runtime; hosts SHOULD pass a stable key) and `expires_at`.
 - Default lease TTL: **4 hours** (overridable in config).
-- Only the lease holder MAY `complete_game` or `fail_fast` on that game unless the lease expired.
+- Only the lease holder MAY `complete_slice` or `fail_fast` on that slice unless the lease expired.
 - Expired leases: `orient` returns WorkOrder `reclaim_or_abandon` with both actions prefilled — never a silent stall.
 - Expired leases MUST be recoverable via `abandon_claim` without marking done.
 
@@ -573,43 +620,67 @@ Path hints are advisory only in v1. A game MUST NOT be marked done if trailer ve
 
 ### Operator confirms a bet
 
-**As an** operator, **I want** to resolve a bet approval on a shaped pitch **so that** agents may implement without self-authorizing work.
+**As an** operator, **I want** to resolve a bet approval on a shaped pitch **so that** agents may implement only after consent.
 
-**Flow:** Agent `propose_gate(kind=bet)` → PendingApproval → operator `resolve_gate(approve)` → pitch **active** → `orient` returns `start_game`.
+**Flow:** Agent helps shape plan/backlog → `propose_gate(kind=bet)` → PendingApproval → operator `resolve_gate(approve)` → pitch **active** → `orient` returns `await_dispatch`.
 
-**Success:** Active pitch exists; agent cannot resolve bet without policy; decision log has proposal + resolution.
+**Success:** Active pitch exists; agent cannot resolve bet without policy; decision log has proposal + resolution; no slice claimed yet.
+
+### Human dispatches the next slice
+
+**As a** human, **I want** to ask for the next slice **so that** implementation only starts when I pace it.
+
+**Flow:** `orient` shows `await_dispatch` with candidate → human asks → `start_slice` → agent implements.
+
+**Success:** At most one claimed slice; completing a slice returns `await_dispatch` (or empty-backlog outcome), never an auto-claim.
 
 ### Agent shapes an intent into a pitch
 
 **As an** agent, **I want** `pitch_upsert` and `pitch_mark_shaped` **so that** I can move work from intent to shaped without inventing side channels.
 
-**Flow:** `orient` → `pitch_upsert` → fill required fields → `pitch_mark_shaped` → `orient` recommends `propose_gate`.
+**Flow:** `orient` → `pitch_upsert` → fill required fields → optional `backlog_upsert` → `pitch_mark_shaped` → `orient` recommends `propose_gate`.
 
-**Success:** Pitch is shaped with problem, approach, rabbit holes, no-gos, done-when; no games created; no auto-bet.
+**Success:** Pitch is shaped with problem, approach, rabbit holes, no-gos, done-when; no slices claimed; no auto-bet.
 
-### Agent shapes and runs one game
+### Agent runs one slice and closes with separate SOR commit
 
-**As an** agent, **I want** a WorkOrder from `orient` **so that** I start and complete one game in one session with few tool calls.
+**As an** agent, **I want** a WorkOrder after dispatch **so that** I complete one slice with product evidence and MCP records SOR separately.
 
-**Flow:** `orient` → `start_game` → implement → commit with `CircleAI-Game: <id>` → `complete_game`.
+**Flow:** dispatch → `start_slice` → implement → product commit(s) with `CircleAI-Slice: <id>` → `complete_slice` → MCP SOR commit.
 
-**Success:** Game marked done with verified trailer; revision advanced; `.circleai/` updated via transition commit; response includes next WorkOrder.
+**Success:** Slice done with verified product trailer; separate `circleai:` commit; revision advanced; next WorkOrder is `await_dispatch` or empty-backlog outcome; `unpushed_commits` may warn.
 
-### Agent fails mid-game without false done
+### Human publishes by pushing
 
-**As an** agent, **I want** `fail_fast` **so that** I can abandon or re-cut without marking incomplete work done.
+**As a** human, **I want** push to be the publish gate **so that** local agent commits are not shared until I review.
 
-**Flow:** Mid-session discovery → `fail_fast(recut_game | abandon_claim | blocked)` → next WorkOrder in response.
+**Flow:** After one or more local completes → review → push product + SOR commits.
 
-**Success:** No done without trailer evidence; prior game `superseded` or claim released; decision log explains recovery; pitch still active unless cut chosen.
+**Success:** Remote matches local plan; CI/host hooks can enforce trailers; next dispatch was already allowed locally with warning if unpushed.
+
+### Empty backlog fills a gap before ship
+
+**As an** agent, **I want** `fill_gap` when the backlog is empty but done-when is unmet **so that** we do not stall or false-ship.
+
+**Flow:** `orient` → `fill_gap` proposes in-envelope slices → `backlog_upsert` → `await_dispatch`.
+
+**Success:** No silent idle on active pitch; ship only when done-when met; envelope stretch requires consent.
+
+### Agent fails mid-slice without false done
+
+**As an** agent, **I want** `fail_fast` **so that** I can abandon or split without marking incomplete work done.
+
+**Flow:** Mid-session discovery → `fail_fast(split_slice | abandon_claim | blocked)` → next WorkOrder in response.
+
+**Success:** No done without product trailer + SOR commit; prior slice `superseded` or claim released; decision log explains recovery; pitch still active unless cut chosen.
 
 ### Mid-bet discovery triggers replan
 
 **As an** agent, **I want** `replan_bet` and ADR supersede gates **so that** I adjust approach without cutting the whole bet.
 
-**Flow:** Discovery → `fail_fast(replan_bet)` and/or `adr_write` + `propose_gate(adr_supersede)` → open games **superseded** → `orient` / response WorkOrder → `start_game`.
+**Flow:** Discovery → `fail_fast(replan_bet)` and/or `adr_write` + `propose_gate(adr_supersede)` → open slices **superseded** → backlog rebuilt → `await_dispatch`.
 
-**Success:** Completed games unchanged; open work superseded; accepted ADRs reflect gate-resolved architecture; decision log captures rationale.
+**Success:** Completed slices unchanged; open work superseded; accepted ADRs reflect gate-resolved architecture; decision log captures rationale.
 
 ### No active bet — shaping only
 
@@ -617,7 +688,7 @@ Path hints are advisory only in v1. A game MUST NOT be marked done if trailer ve
 
 **Flow:** Ship or cut closed prior bet → `orient` returns shaping, ADR draft, or `propose_gate` only.
 
-**Success:** MCP rejects `start_game` / `complete_game` without active pitch; host hook rejects non-hygiene product commits per policy.
+**Success:** MCP rejects `start_slice` / `complete_slice` without active pitch; host hook rejects non-hygiene product commits per policy.
 
 ### New session restores plan from git
 
@@ -625,7 +696,7 @@ Path hints are advisory only in v1. A game MUST NOT be marked done if trailer ve
 
 **Flow:** Clone repo → configure MCP → `orient` with session id.
 
-**Success:** Active pitch, games, ADRs, approvals, and revision match last committed SOR state; WorkOrder is actionable.
+**Success:** Active pitch, slices, ADRs, approvals, and revision match last committed SOR state; WorkOrder is actionable. Unpushed-only local state from another machine is not assumed.
 
 ### Concurrent mutation conflict
 
@@ -641,7 +712,7 @@ Path hints are advisory only in v1. A game MUST NOT be marked done if trailer ve
 
 **Flow:** `propose_gate(bet)` → `orient` keeps returning wait (or non-implementation work) until `resolve_gate`.
 
-**Success:** No `start_game` until approve; reject/pass/reshape paths leave pitch non-active.
+**Success:** No `start_slice` until approve; reject/pass/reshape paths leave pitch non-active.
 
 ### Ship closes bet and blocks implementation
 
@@ -649,7 +720,7 @@ Path hints are advisory only in v1. A game MUST NOT be marked done if trailer ve
 
 **Flow:** Done-when met → `propose_gate(ship)` → `resolve_gate` → decision log → `orient`.
 
-**Success:** No active pitch; next WorkOrder is shaping, ADR, or betting gate — not `start_game`.
+**Success:** No active pitch; next WorkOrder is shaping, ADR, or betting gate — not `await_dispatch` / `start_slice`.
 
 ### Expired lease recovery
 
@@ -657,7 +728,7 @@ Path hints are advisory only in v1. A game MUST NOT be marked done if trailer ve
 
 **Flow:** Lease TTL elapses → `orient` → reclaim or abandon → continue.
 
-**Success:** No indefinite claimed game; no false done.
+**Success:** No indefinite claimed slice; no false done.
 
 ---
 
@@ -668,17 +739,18 @@ Path hints are advisory only in v1. A game MUST NOT be marked done if trailer ve
 | H3 / H2 / H1 | intent / shaped / active |
 | Pitch | Pitch (lifecycle SOR) |
 | Appetite | **Removed** — ship or cut |
-| Betting table | Approvals queue (`propose_gate` / `resolve_gate`) |
+| Betting table | Approvals queue (`propose_gate` / `resolve_gate`) — **consent** |
 | Cycle (6+2) | Bet-driven flow |
-| Scope + hill | **Game** (atomic, no hill) |
-| Conveyor | One active pitch |
+| Scope + hill | **Slice** (atomic, no hill; human-dispatched) |
+| Conveyor | One active pitch + ordered slice backlog |
 | Post-cycle hygiene | **No active bet** — hygiene, shaping, betting gate (no implementation) |
 | Decision log | Decision log (process events only) |
-| PR / trailer closeout | `CircleAI-Game:` trailer + `complete_game` |
+| PR / trailer closeout | `CircleAI-Slice:` product trailer + separate SOR `complete_slice` commit; human **push** publishes |
 | Postgres planning DB | **RepoPlan** in plaintext `.circleai/` on git |
 | — | **ADR** (constrains planning; accept via gate) |
-| — | **Fail-fast / replan** (first-class; superseded games) |
+| — | **Fail-fast / replan** (first-class; superseded slices) |
 | — | **WorkOrder** dispatcher MCP |
+| — | **HITL** consent / dispatch / publish |
 | — | **Host enforcement** (hook/CI pairing) |
 
 ---
@@ -687,13 +759,15 @@ Path hints are advisory only in v1. A game MUST NOT be marked done if trailer ve
 
 Deferred to MCP and format implementation; the process contract above is not blocked on these details:
 
-- Exact JSON/markdown serialization schemas for `plan.json`, pitch/ADR templates, and approval files
+- Exact JSON/markdown serialization schemas for `plan.json`, pitch/ADR/slice templates, and approval files
 - Packaging name and install path for the companion git hook / CI check
-- Exact CLI UX polish for `resolve_gate` (thin wrapper over the same MCP action)
+- Exact CLI UX polish for `resolve_gate` and human “next slice” dispatch (thin wrappers over the same MCP actions)
 - Optional later: sealed vault for secrets (not v1 planning SOR)
 - Optional later: policy allowlists for auto-resolving non-bet gates
+- Optional later: capacity dial if session-sizing needs a numeric scale again
+- Optional later: harder publish gate (block next dispatch until push) — not v1 policy B
 
-Normative in this contract (not deferred): plaintext SOR layout, WorkOrder spine, PendingApproval for bet/ship/cut/ADR status, `CircleAI-Game:` trailer handshake, default lease TTL (4h), capacity default/rubric, dirty taxonomy, Pitch lifecycle with derived Bet, game `superseded` state.
+Normative in this contract (not deferred): plaintext SOR layout, WorkOrder spine, PendingApproval for bet/ship/cut/ADR status, HITL consent/dispatch/publish, `CircleAI-Slice:` product trailer + separate SOR commit, default lease TTL (4h), dirty taxonomy, Pitch lifecycle with derived Bet, slice `superseded` state, hybrid backlog policy (planned prefer + `fill_gap`), no v1 capacity dial.
 
 ---
 
@@ -703,28 +777,34 @@ Normative in this contract (not deferred): plaintext SOR layout, WorkOrder spine
 |------|---------|
 | **RepoPlan** | Versioned aggregate of SDLC state; SOR under plaintext `.circleai/` in the host repo |
 | **Revision** | Optimistic-concurrency token for RepoPlan mutations; tied to manifest and transition commits |
-| **WorkOrder** | Single MCP recommendation: action, args, rationale, revision, dirty class, optional pack |
+| **WorkOrder** | Single MCP recommendation: action, args, rationale, revision, dirty class, optional pack/warnings |
 | **orient** | Primary read/dispatch tool; loads plan and returns one WorkOrder |
+| **HITL** | Human-in-the-loop tiers: consent, dispatch, publish, interrupt |
+| **Consent** | Human authorization of the plan envelope (bet, ship, cut, ADR status, envelope changes) |
+| **Dispatch** | Human ask that allows `start_slice` for the next slice |
+| **Publish** | Human push of local product + SOR commits |
 | **Intent** | Unshaped direction; not buildable |
 | **Shaped** | Pitch ready for bet / pass / reshape |
 | **Active** | Pitch with build permission (bet resolved) |
 | **Bet** | Derived permission record; ends in ship or cut |
-| **Game** | One session-sized atomic unit of work; done ⇒ trailer-verified commit |
-| **Session** | Runtime that claims and completes one game via stable session id |
-| **SessionClaim** | Lease binding a session (`holder`) to a claimed game; default TTL 4h |
+| **Slice** | One session-sized atomic unit of work; done ⇒ product trailer + separate SOR commit |
+| **Slice backlog** | Ordered open slices under a pitch; planned and/or gap-filled |
+| **fill_gap** | Empty-backlog outcome: propose in-envelope slices before ship |
+| **Session** | Runtime that claims and completes one slice via stable session id |
+| **SessionClaim** | Lease binding a session (`holder`) to a claimed slice; default TTL 4h |
 | **Approval** | Pending or resolved gate in `.circleai/approvals/` |
-| **Capacity (`C`)** | Global maximum game weight; default 1; open-ended dial |
-| **Weight (`w`)** | Size of a game; must satisfy `w ≤ C` to start; recommended 0.25 / 0.5 / 1 |
 | **Ship** | Bet success against done-when |
-| **Cut** | Bet stop; keep completed games’ outcomes |
-| **Superseded** | Immutable game history after recut/replan invalidation |
+| **Cut** | Bet stop; keep completed slices’ outcomes |
+| **Superseded** | Immutable slice history after split/replan invalidation |
 | **Decision log** | Append-only process and control-plane event trail |
 | **ADR** | Architecture Decision Record with status lifecycle; constrains planning |
 | **Betting gate** | Explicit bet / pass / reshape via approvals queue |
 | **No active bet** | After ship or cut; hygiene, shaping, ADR, and gates only — no implementation |
 | **Fail fast** | First-class recovery via `fail_fast` without marking incomplete work done |
-| **Replan** | Mid-bet scope adjustment via `replan_bet`, `recut_game`, or pitch patch |
-| **CircleAI-Game trailer** | Product-commit evidence for `complete_game` |
+| **Replan** | Mid-bet scope adjustment via `replan_bet`, `split_slice`, or pitch patch |
+| **CircleAI-Slice trailer** | Product-commit evidence for `complete_slice` |
+| **SOR transition commit** | Separate MCP commit under `.circleai/` for lifecycle transitions |
 | **Dirty class** | `clean` \| `draft_local` \| `transition_pending` \| `conflict` |
 | **Transition durability** | SOR git commit required on lifecycle transitions, not every draft edit |
 | **Host enforcement** | Required git hook / CI pairing so MCP rules bind product commits |
+| **unpushed_commits** | Advisory warning on WorkOrders; does not block next dispatch in v1 |
