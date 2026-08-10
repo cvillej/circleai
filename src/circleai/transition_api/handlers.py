@@ -34,7 +34,7 @@ from circleai.models.approval import ApprovalDraft
 from circleai.models.enums import Actor, AdrStatus, FailFastSubtype, RejectionCode
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
 from circleai.orientation.service import orient
-from circleai.transition_api.context import TransitionContext, workspace_integrity_scope
+from circleai.transition_api.context import TransitionContext, workspace_integrity_scope, workspace_orient_scope
 from circleai.transition_api.serialize import (
     adr_get_response,
     adr_list_response,
@@ -125,7 +125,8 @@ def _finalize_envelope(
     envelope: SuccessEnvelope | RejectionEnvelope,
 ) -> SuccessEnvelope | RejectionEnvelope:
     """Attach fresh WorkOrder from orient; mutators must return next WorkOrder."""
-    orient_env = orient(ctx.adapter)
+    with workspace_orient_scope(ctx) as workspace_store:
+        orient_env = orient(ctx.adapter, workspace_store=workspace_store)
     if envelope.ok:
         revision = orient_env.revision
         dirty = orient_env.dirty
@@ -176,7 +177,8 @@ def _mutator_response(
 
 
 def handle_orient(ctx: TransitionContext, **_kwargs: Any) -> dict[str, Any]:
-    return envelope_to_dict(orient(ctx.adapter))
+    with workspace_orient_scope(ctx) as workspace_store:
+        return envelope_to_dict(orient(ctx.adapter, workspace_store=workspace_store))
 
 
 def handle_arm_dispatch(

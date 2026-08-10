@@ -39,6 +39,19 @@ class TransitionContext:
 
 
 @contextmanager
+def workspace_orient_scope(
+    ctx: TransitionContext,
+) -> Generator[WorkspaceStore | None, None, None]:
+    """Yield WorkspaceStore for orient when agent-apply and DB are configured."""
+    settings = get_settings()
+    if agent_apply_enabled() and settings.database_url is not None:
+        with session_scope(settings.database_url) as session:
+            yield WorkspaceStore(session)
+    else:
+        yield None
+
+
+@contextmanager
 def workspace_integrity_scope(
     ctx: TransitionContext,
 ) -> Generator[PlanIntegrity, None, None]:

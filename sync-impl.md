@@ -609,7 +609,7 @@ flowchart LR
 
 ### S08 — Orient pack: pending apply and uncommitted SOR warnings
 
-- [ ] **S08 — Orient pack warnings**
+- [x] **S08 — Orient pack warnings**
 
 **Goal:** `orient` surfaces pending apply, apply_failed recovery, and uncommitted durable apply (tree verified but `last_sor_sha` stale vs HEAD).
 

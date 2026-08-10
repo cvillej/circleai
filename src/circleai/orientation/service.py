@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from circleai.betting.eligibility import head_eligible_shaped_pitch_id
 from circleai.betting.sync import active_pitch_id
@@ -14,9 +15,11 @@ from circleai.execution.guards import claim_is_expired
 from circleai.git_sor.adapter import GitSorAdapter
 from circleai.git_sor.bundle import RepoPlanBundle
 from circleai.knowledge.service import AdrSummary, pack_accepted_adrs
+from circleai.host_enforcement.git_ctx import get_commit_files
 from circleai.models.enums import (
     ApprovalKind,
     ApprovalStatus,
+    DirtyReason,
     DirtyState,
     DispatchState,
     FailFastSubtype,
@@ -28,6 +31,11 @@ from circleai.models.envelopes import SuccessEnvelope
 from circleai.models.plan import Plan, SessionClaim
 from circleai.models.work_order import WorkOrder
 from circleai.plan_integrity.dirty import stub_work_order
+from circleai.workspace.verify import VerifyStatus, agent_apply_enabled, verify_pending_apply
+
+if TYPE_CHECKING:
+    from circleai.workspace.models import PendingApply
+    from circleai.workspace.store import WorkspaceStore
 
 ADR_KINDS: frozenset[ApprovalKind] = frozenset(
     {
@@ -62,11 +70,88 @@ def pending_adr_approval_ids(bundle: RepoPlanBundle) -> list[str]:
     ]
 
 
-def _build_warnings(adapter: GitSorAdapter) -> list[str]:
+def _head_sha(adapter: GitSorAdapter) -> str | None:
+    result = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=adapter.root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip()
+
+
+def _has_uncommitted_circleai(adapter: GitSorAdapter) -> bool:
+    result = subprocess.run(
+        ["git", "status", "--porcelain", "--", ".circleai/"],
+        cwd=adapter.root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return False
+    return bool(result.stdout.strip())
+
+
+def _get_pending_apply(
+    workspace_store: WorkspaceStore,
+    repo_root: Path,
+) -> PendingApply | None:
+    workspace = workspace_store.get_or_create_workspace(repo_root)
+    return workspace_store.get_pending_apply(workspace.id)
+
+
+def _maybe_sync_last_sor_sha(
+    adapter: GitSorAdapter,
+    bundle: RepoPlanBundle,
+    workspace_store: WorkspaceStore,
+) -> None:
+    head_sha = _head_sha(adapter)
+    if head_sha is None or bundle.manifest.last_sor_sha == head_sha:
+        return
+    try:
+        changed_files = get_commit_files(adapter.root, head_sha)
+    except RuntimeError:
+        return
+    if not any(path.startswith(".circleai/") for path in changed_files):
+        return
+
+    bundle.manifest.last_sor_sha = head_sha
+    workspace = workspace_store.find_workspace(adapter.root)
+    if workspace is None:
+        return
+    manifest_row = workspace_store.get_manifest(workspace.id)
+    if manifest_row is None:
+        return
+    workspace_store.upsert_manifest(
+        workspace.id,
+        revision=manifest_row.revision,
+        last_sor_sha=head_sha,
+        content_hashes=manifest_row.content_hashes,
+        indexes=manifest_row.indexes,
+    )
+
+
+def _build_warnings(
+    adapter: GitSorAdapter,
+    *,
+    pending: PendingApply | None = None,
+    uncommitted_sor: bool = False,
+) -> list[str]:
+    warnings: list[str] = []
+    if pending is not None:
+        warnings.append(f"pending_apply: {pending.action} {pending.bundle_hash[:12]}")
+    if uncommitted_sor:
+        warnings.append(
+            "uncommitted_sor: durable apply on disk; commit .circleai/ before next durable mutator"
+        )
     shas = adapter.unpushed_commit_shas()
     if shas:
-        return [f"unpushed_commits: {len(shas)} local commit(s) not on upstream"]
-    return []
+        warnings.append(f"unpushed_commits: {len(shas)} local commit(s) not on upstream")
+    return warnings
 
 
 def _adr_summary_dict(summary: AdrSummary) -> dict[str, Any]:
@@ -331,12 +416,48 @@ def orient(
     *,
     now: datetime | None = None,
     include_pack: bool = True,
+    workspace_store: WorkspaceStore | None = None,
 ) -> SuccessEnvelope:
     """Load RepoPlan and return exactly one WorkOrder (SDLC orient; pure read)."""
     adapter = _resolve_adapter(repo)
+    pending = None
+    verify_outcome = None
+
+    if workspace_store is not None and agent_apply_enabled():
+        verify_outcome = verify_pending_apply(adapter.root, workspace_store)
+        pending = _get_pending_apply(workspace_store, adapter.root)
+
     bundle = adapter.load()
     plan = bundle.plan
-    warnings = _build_warnings(adapter)
+
+    if (
+        workspace_store is not None
+        and agent_apply_enabled()
+        and verify_outcome is not None
+        and verify_outcome.status == VerifyStatus.FAILED
+    ):
+        plan.dirty = DirtyState.CONFLICT
+        plan.dirty_reason = DirtyReason.APPLY_FAILED
+        if verify_outcome.recovery is not None:
+            plan.recovery = verify_outcome.recovery
+        pending = _get_pending_apply(workspace_store, adapter.root)
+
+    uncommitted_sor = False
+    if (
+        workspace_store is not None
+        and agent_apply_enabled()
+        and pending is None
+        and plan.dirty == DirtyState.CLEAN
+    ):
+        uncommitted_sor = _has_uncommitted_circleai(adapter)
+        if not uncommitted_sor:
+            _maybe_sync_last_sor_sha(adapter, bundle, workspace_store)
+
+    warnings = _build_warnings(
+        adapter,
+        pending=pending,
+        uncommitted_sor=uncommitted_sor,
+    )
     work_order = _project_work_order(
         bundle,
         adapter,
