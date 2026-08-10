@@ -703,7 +703,7 @@ flowchart LR
 
 ### C14 — Contract tests
 
-- [ ] **C14 — Contract tests**
+- [x] **C14 — Contract tests**
 
 **Goal:** End-to-end contract suite covering SDLC user stories against temp git repos, plus issues Postgres flows.
 
@@ -826,6 +826,6 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C11b — Issues MCP surface
 - [x] C12 — Human CLI
 - [x] C13 — Host enforcement
-- [ ] C14 — Contract tests
+- [x] C14 — Contract tests
 - [ ] C15 — Agent / host docs
 - [ ] C16 — Shape Up migration (optional)
