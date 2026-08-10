@@ -453,7 +453,7 @@ flowchart LR
 
 ### C07 — Dispatch
 
-- [ ] **C07 — Dispatch**
+- [x] **C07 — Dispatch**
 
 **Goal:** Dispatch control machine — human arming, empty-backlog outcomes, never auto-arm after complete.
 
@@ -818,7 +818,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C04 — ProcessMemory
 - [x] C05 — Betting
 - [x] C06 — Consent
-- [ ] C07 — Dispatch
+- [x] C07 — Dispatch
 - [ ] C08 — Execution
 - [ ] C09 — Knowledge
 - [ ] C10 — Orientation
