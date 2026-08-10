@@ -1,0 +1,322 @@
+"""PlanIntegrity — Dirty machine, revision advance, and mutator transactions (C03)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TypeAlias
+
+from circleai.git_sor.adapter import GitSorAdapter
+from circleai.git_sor.bundle import RepoPlanBundle
+from circleai.git_sor.errors import MergeConflictDetected, SorCommitError
+from circleai.git_sor.paths import circleai_root, manifest_path, plan_path
+from circleai.models.enums import Actor, DirtyReason, DirtyState, RejectionCode
+from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
+from circleai.models.serde import load_manifest, load_plan
+from circleai.plan_integrity.dirty import stub_work_order, transitions_blocked
+
+MutateCallback: TypeAlias = Callable[[RepoPlanBundle], None]
+
+
+class PlanIntegrity:
+    """Coordinate Dirty state, revision concurrency, and SOR durability."""
+
+    def __init__(self, adapter: GitSorAdapter) -> None:
+        self._adapter = adapter
+
+    def apply_soft_draft(
+        self,
+        mutate: MutateCallback,
+        *,
+        actor: Actor | None = None,
+    ) -> SuccessEnvelope | RejectionEnvelope:
+        """Apply a soft draft write without SOR commit or revision bump."""
+        bundle = self._load_bundle()
+        if self._adapter.has_circleai_merge_conflict():
+            return self._reject_merge_conflict(bundle)
+
+        if transitions_blocked(bundle.plan):
+            return self._reject_guard(
+                bundle,
+                message="Transitions blocked while dirty is pending or conflict",
+                actor=actor,
+            )
+
+        mutate(bundle)
+        bundle.plan.dirty = DirtyState.DRAFT_LOCAL
+        bundle.plan.dirty_reason = None
+        bundle.plan.recovery = None
+        self._adapter.write_working_tree(bundle)
+        return self._success(bundle)
+
+    def run_durable_mutator(
+        self,
+        *,
+        action: str,
+        expected_revision: int,
+        mutate: MutateCallback,
+        actor: Actor | None = None,
+        is_retry: bool = False,
+    ) -> SuccessEnvelope | RejectionEnvelope:
+        """Run a durable mutator: transition_pending → SOR commit → revision++ → clean."""
+        bundle = self._load_bundle()
+
+        if self._adapter.has_circleai_merge_conflict():
+            return self._reject_merge_conflict(bundle)
+
+        if bundle.manifest.revision != expected_revision:
+            return self._reject_stale_revision(bundle, expected_revision, actor=actor)
+
+        if transitions_blocked(bundle.plan, is_retry=is_retry):
+            return self._reject_guard(
+                bundle,
+                message="Transitions blocked while dirty is pending or conflict",
+                actor=actor,
+            )
+
+        from_revision = bundle.manifest.revision
+        bundle.plan.dirty = DirtyState.TRANSITION_PENDING
+        bundle.plan.dirty_reason = None
+        bundle.plan.recovery = None
+
+        try:
+            mutate(bundle)
+        except Exception as exc:
+            bundle.plan.dirty = DirtyState.TRANSITION_PENDING
+            bundle.plan.dirty_reason = DirtyReason.TRANSITION_FAILED
+            bundle.plan.recovery = self._recovery_pack(
+                action=action,
+                from_revision=from_revision,
+            )
+            self._adapter.write_working_tree(bundle)
+            return RejectionEnvelope(
+                code=RejectionCode.GUARD_FAILED,
+                message=f"Mutator callback failed: {exc}",
+                actor=actor,
+                revision=bundle.manifest.revision,
+                dirty=bundle.plan.dirty,
+                dirty_reason=bundle.plan.dirty_reason,
+                work_order=stub_work_order(
+                    revision=bundle.manifest.revision,
+                    plan=bundle.plan,
+                ),
+            )
+
+        next_revision = from_revision + 1
+        bundle.plan.dirty = DirtyState.CLEAN
+        bundle.plan.dirty_reason = None
+        bundle.plan.recovery = None
+        bundle.manifest.revision = next_revision
+
+        self._adapter.write_working_tree(bundle)
+
+        try:
+            sha = self._adapter.sor_commit(action=action, revision=next_revision)
+        except SorCommitError as exc:
+            bundle.manifest.revision = from_revision
+            bundle.plan.dirty = DirtyState.TRANSITION_PENDING
+            bundle.plan.dirty_reason = DirtyReason.TRANSITION_FAILED
+            bundle.plan.recovery = self._recovery_pack(
+                action=action,
+                from_revision=from_revision,
+            )
+            self._adapter.write_working_tree(bundle)
+            return RejectionEnvelope(
+                code=RejectionCode.SOR_COMMIT_FAILED,
+                message=str(exc),
+                actor=actor,
+                revision=from_revision,
+                dirty=bundle.plan.dirty,
+                dirty_reason=bundle.plan.dirty_reason,
+                work_order=stub_work_order(
+                    revision=from_revision,
+                    plan=bundle.plan,
+                ),
+            )
+
+        bundle.manifest.last_sor_sha = sha
+        return self._success(bundle)
+
+    def fix_tree(
+        self,
+        *,
+        actor: Actor,
+        expected_revision: int | None = None,
+        force_sor: bool = True,
+    ) -> SuccessEnvelope | RejectionEnvelope:
+        """Human-only escape hatch: repair tree after conflict and return to clean."""
+        if actor != Actor.HUMAN:
+            bundle = self._load_bundle()
+            return RejectionEnvelope(
+                code=RejectionCode.ILLEGAL_ACTOR,
+                message="fix_tree requires actor=human",
+                actor=actor,
+                revision=bundle.manifest.revision,
+                dirty=bundle.plan.dirty,
+                dirty_reason=bundle.plan.dirty_reason,
+            )
+
+        if self._adapter.has_circleai_merge_conflict():
+            bundle = self._load_bundle()
+            return RejectionEnvelope(
+                code=RejectionCode.GUARD_FAILED,
+                message="Merge conflict markers still present under .circleai/",
+                actor=actor,
+                revision=bundle.manifest.revision,
+                dirty=DirtyState.CONFLICT,
+                dirty_reason=DirtyReason.MERGE_CONFLICT,
+                work_order=stub_work_order(
+                    revision=bundle.manifest.revision,
+                    plan=bundle.plan,
+                ),
+            )
+
+        bundle = self._load_bundle()
+
+        if expected_revision is not None and bundle.manifest.revision != expected_revision:
+            return self._reject_stale_revision(bundle, expected_revision, actor=actor)
+
+        if bundle.plan.dirty != DirtyState.CONFLICT:
+            return RejectionEnvelope(
+                code=RejectionCode.GUARD_FAILED,
+                message="fix_tree requires dirty=conflict",
+                actor=actor,
+                revision=bundle.manifest.revision,
+                dirty=bundle.plan.dirty,
+                dirty_reason=bundle.plan.dirty_reason,
+            )
+
+        bundle.plan.dirty = DirtyState.CLEAN
+        bundle.plan.dirty_reason = None
+        bundle.plan.recovery = None
+        self._adapter.write_working_tree(bundle)
+
+        if force_sor:
+            from_revision = bundle.manifest.revision
+            next_revision = from_revision + 1
+            bundle.manifest.revision = next_revision
+            self._adapter.write_working_tree(bundle)
+            try:
+                sha = self._adapter.sor_commit(action="fix_tree", revision=next_revision)
+            except SorCommitError as exc:
+                bundle.manifest.revision = from_revision
+                bundle.plan.dirty = DirtyState.CONFLICT
+                bundle.plan.dirty_reason = DirtyReason.MERGE_CONFLICT
+                self._adapter.write_working_tree(bundle)
+                return RejectionEnvelope(
+                    code=RejectionCode.SOR_COMMIT_FAILED,
+                    message=str(exc),
+                    actor=actor,
+                    revision=from_revision,
+                    dirty=bundle.plan.dirty,
+                    dirty_reason=bundle.plan.dirty_reason,
+                )
+            bundle.manifest.last_sor_sha = sha
+
+        return self._success(bundle)
+
+    def _load_bundle(self) -> RepoPlanBundle:
+        circleai = circleai_root(self._adapter.root)
+        if not circleai.is_dir():
+            return RepoPlanBundle.empty()
+
+        if self._adapter.has_circleai_merge_conflict():
+            return self._load_bundle_despite_conflict()
+
+        try:
+            return self._adapter.load()
+        except MergeConflictDetected:
+            return self._load_bundle_despite_conflict()
+
+    def _load_bundle_despite_conflict(self) -> RepoPlanBundle:
+        """Load manifest/plan when conflict markers block the full adapter load."""
+        manifest_file = manifest_path(self._adapter.root)
+        plan_file = plan_path(self._adapter.root)
+        if not manifest_file.is_file() or not plan_file.is_file():
+            return RepoPlanBundle.empty()
+
+        manifest = load_manifest(manifest_file.read_text(encoding="utf-8"))
+        plan = load_plan(plan_file.read_text(encoding="utf-8"))
+        return RepoPlanBundle(manifest=manifest, plan=plan)
+
+    def _reject_merge_conflict(self, bundle: RepoPlanBundle) -> RejectionEnvelope:
+        bundle.plan.dirty = DirtyState.CONFLICT
+        bundle.plan.dirty_reason = DirtyReason.MERGE_CONFLICT
+        self._adapter.write_working_tree(bundle)
+        return RejectionEnvelope(
+            code=RejectionCode.GUARD_FAILED,
+            message="Merge conflict markers detected under .circleai/",
+            revision=bundle.manifest.revision,
+            dirty=bundle.plan.dirty,
+            dirty_reason=bundle.plan.dirty_reason,
+            work_order=stub_work_order(
+                revision=bundle.manifest.revision,
+                plan=bundle.plan,
+            ),
+        )
+
+    def _reject_stale_revision(
+        self,
+        bundle: RepoPlanBundle,
+        expected_revision: int,
+        *,
+        actor: Actor | None = None,
+    ) -> RejectionEnvelope:
+        bundle.plan.dirty = DirtyState.CONFLICT
+        bundle.plan.dirty_reason = DirtyReason.STALE_REVISION
+        self._adapter.write_working_tree(bundle)
+        return RejectionEnvelope(
+            code=RejectionCode.REVISION_MISMATCH,
+            message=(
+                f"expected_revision {expected_revision} does not match "
+                f"current revision {bundle.manifest.revision}"
+            ),
+            actor=actor,
+            revision=bundle.manifest.revision,
+            dirty=bundle.plan.dirty,
+            dirty_reason=bundle.plan.dirty_reason,
+            work_order=stub_work_order(
+                revision=bundle.manifest.revision,
+                plan=bundle.plan,
+            ),
+        )
+
+    def _reject_guard(
+        self,
+        bundle: RepoPlanBundle,
+        *,
+        message: str,
+        actor: Actor | None = None,
+    ) -> RejectionEnvelope:
+        return RejectionEnvelope(
+            code=RejectionCode.GUARD_FAILED,
+            message=message,
+            actor=actor,
+            revision=bundle.manifest.revision,
+            dirty=bundle.plan.dirty,
+            dirty_reason=bundle.plan.dirty_reason,
+            work_order=stub_work_order(
+                revision=bundle.manifest.revision,
+                plan=bundle.plan,
+            )
+            if bundle.plan.dirty != DirtyState.CLEAN
+            else None,
+        )
+
+    @staticmethod
+    def _recovery_pack(*, action: str, from_revision: int) -> dict[str, object]:
+        return {
+            "action": action,
+            "from_revision": from_revision,
+            "steps": [
+                "Call run_durable_mutator with is_retry=True and the same expected_revision",
+            ],
+        }
+
+    @staticmethod
+    def _success(bundle: RepoPlanBundle) -> SuccessEnvelope:
+        return SuccessEnvelope(
+            revision=bundle.manifest.revision,
+            dirty=bundle.plan.dirty,
+            dirty_reason=bundle.plan.dirty_reason,
+            work_order=None,
+        )

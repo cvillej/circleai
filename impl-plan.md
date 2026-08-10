@@ -332,7 +332,7 @@ flowchart LR
 
 ### C03 — PlanIntegrity
 
-- [ ] **C03 — PlanIntegrity**
+- [x] **C03 — PlanIntegrity**
 
 **Goal:** Implement Dirty machine, revision advance, soft draft vs durable mutator, structured rejection/success envelopes, escape-hatch entrypoint.
 
@@ -814,7 +814,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C00b — Issues Postgres schema (Alembic / 3NF)
 - [x] C01 — SOR schemas and models
 - [x] C02 — GitSorAdapter
-- [ ] C03 — PlanIntegrity
+- [x] C03 — PlanIntegrity
 - [ ] C04 — ProcessMemory
 - [ ] C05 — Betting
 - [ ] C06 — Consent
