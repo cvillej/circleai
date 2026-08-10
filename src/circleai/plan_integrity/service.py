@@ -167,6 +167,41 @@ class PlanIntegrity:
         bundle.plan.recovery = None
         bundle.manifest.revision = next_revision
 
+        if agent_apply_enabled() and self._workspace_store is not None:
+            repo_root = self._adapter.root
+            workspace_id = persist_bundle(self._workspace_store, repo_root, bundle)
+            fields = build_apply_envelope_fields(
+                bundle,
+                action,
+                ApplyMode.DURABLE_TRANSITION,
+                repo_root=repo_root,
+            )
+            file_bundle = fields["file_bundle"]
+            self._workspace_store.set_pending_apply(
+                workspace_id,
+                bundle_hash=fields["bundle_hash"],
+                apply_mode=ApplyMode.DURABLE_TRANSITION.value,
+                action=action,
+                expected_revision_after=next_revision,
+                suggested_commit_message=fields["suggested_commit_message"],
+                files=[
+                    {"path": entry.path, "content": entry.content, "sha256": entry.sha256}
+                    for entry in file_bundle
+                ],
+            )
+            return SuccessEnvelope(
+                revision=bundle.manifest.revision,
+                dirty=bundle.plan.dirty,
+                dirty_reason=bundle.plan.dirty_reason,
+                work_order=None,
+                file_bundle=file_bundle,
+                bundle_hash=fields["bundle_hash"],
+                apply_mode=ApplyMode.DURABLE_TRANSITION,
+                pending_apply=True,
+                commit_reminder=fields["commit_reminder"],
+                suggested_commit_message=fields["suggested_commit_message"],
+            )
+
         self._adapter.write_working_tree(bundle)
 
         try:

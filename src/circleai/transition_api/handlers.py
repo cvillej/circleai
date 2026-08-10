@@ -194,13 +194,14 @@ def handle_arm_dispatch(
     assert parsed_actor is not None
     if reject := _reject_human_only(ctx, parsed_actor, "arm_dispatch"):
         return reject
-    result = arm_dispatch(
-        ctx.integrity,
-        actor=parsed_actor,
-        expected_revision=expected_revision,
-        slice_id=slice_id,
-        cancel=cancel,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = arm_dispatch(
+            integrity,
+            actor=parsed_actor,
+            expected_revision=expected_revision,
+            slice_id=slice_id,
+            cancel=cancel,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -218,13 +219,14 @@ def handle_start_slice(
         return err
     if reject := _require_session(ctx, session_id, tool_name="start_slice"):
         return reject
-    result = start_slice(
-        ctx.integrity,
-        slice_id=slice_id,
-        session_id=str(session_id),
-        expected_revision=expected_revision,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = start_slice(
+            integrity,
+            slice_id=slice_id,
+            session_id=str(session_id),
+            expected_revision=expected_revision,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -244,15 +246,16 @@ def handle_complete_slice(
         return err
     if reject := _require_session(ctx, session_id, tool_name="complete_slice"):
         return reject
-    result = complete_slice(
-        ctx.integrity,
-        slice_id=slice_id,
-        session_id=str(session_id),
-        expected_revision=expected_revision,
-        head_sha=head_sha,
-        empty_judgment=empty_judgment,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = complete_slice(
+            integrity,
+            slice_id=slice_id,
+            session_id=str(session_id),
+            expected_revision=expected_revision,
+            head_sha=head_sha,
+            empty_judgment=empty_judgment,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -290,23 +293,24 @@ def handle_fail_fast(
         replan_slice_defs = {
             sid: SliceDef.model_validate(defn) for sid, defn in replan_slices.items()
         }
-    result = fail_fast(
-        ctx.integrity,
-        slice_id=slice_id,
-        subtype=resolved_subtype,
-        expected_revision=expected_revision,
-        session_id=str(session_id) if session_id is not None else None,
-        abandon_outcome=abandon_outcome,
-        blocked_reason=blocked_reason,
-        split_children=children,
-        split_backlog_order=split_backlog_order,
-        replan_backlog_order=replan_backlog_order,
-        replan_slices=replan_slice_defs,
-        reshape_gate_kind=reshape_gate_kind,
-        approval_id=approval_id,
-        empty_judgment=empty_judgment,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = fail_fast(
+            integrity,
+            slice_id=slice_id,
+            subtype=resolved_subtype,
+            expected_revision=expected_revision,
+            session_id=str(session_id) if session_id is not None else None,
+            abandon_outcome=abandon_outcome,
+            blocked_reason=blocked_reason,
+            split_children=children,
+            split_backlog_order=split_backlog_order,
+            replan_backlog_order=replan_backlog_order,
+            replan_slices=replan_slice_defs,
+            reshape_gate_kind=reshape_gate_kind,
+            approval_id=approval_id,
+            empty_judgment=empty_judgment,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -326,16 +330,17 @@ def handle_propose_gate(
     if err is not None:
         return err
     normalized_draft = ApprovalDraft.model_validate(draft) if draft is not None else None
-    result = propose_gate(
-        ctx.integrity,
-        kind=kind,
-        expected_revision=expected_revision,
-        actor=parsed_actor,
-        approval_id=approval_id,
-        target_pitch_id=target_pitch_id,
-        target_adr_id=target_adr_id,
-        draft=normalized_draft,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = propose_gate(
+            integrity,
+            kind=kind,
+            expected_revision=expected_revision,
+            actor=parsed_actor,
+            approval_id=approval_id,
+            target_pitch_id=target_pitch_id,
+            target_adr_id=target_adr_id,
+            draft=normalized_draft,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -354,13 +359,14 @@ def handle_resolve_gate(
     assert parsed_actor is not None
     if reject := _reject_human_only(ctx, parsed_actor, "resolve_gate"):
         return reject
-    result = resolve_gate(
-        ctx.integrity,
-        approval_id=approval_id,
-        resolution=resolution,
-        expected_revision=expected_revision,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = resolve_gate(
+            integrity,
+            approval_id=approval_id,
+            resolution=resolution,
+            expected_revision=expected_revision,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -399,12 +405,13 @@ def handle_pitch_mark_shaped(
     parsed_actor, err = _parse_actor(ctx, actor)
     if err is not None:
         return err
-    result = pitch_mark_shaped(
-        ctx.integrity,
-        pitch_id=pitch_id,
-        expected_revision=expected_revision,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = pitch_mark_shaped(
+            integrity,
+            pitch_id=pitch_id,
+            expected_revision=expected_revision,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 
@@ -496,12 +503,13 @@ def handle_unblock(
     parsed_actor, err = _parse_actor(ctx, actor)
     if err is not None:
         return err
-    result = unblock(
-        ctx.integrity,
-        slice_id=slice_id,
-        expected_revision=expected_revision,
-        actor=parsed_actor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = unblock(
+            integrity,
+            slice_id=slice_id,
+            expected_revision=expected_revision,
+            actor=parsed_actor,
+        )
     return _mutator_response(ctx, result)
 
 

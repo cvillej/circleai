@@ -580,7 +580,7 @@ flowchart LR
 
 ### S07 — Durable mutators return bundle + commit reminder (stop MCP sor_commit)
 
-- [ ] **S07 — Durable mutators return bundle + commit reminder**
+- [x] **S07 — Durable mutators return bundle + commit reminder**
 
 **Goal:** Durable mutators mutate PG, return bundle with bumped revision, commit reminder; stop `sor_commit` when flag on.
 
