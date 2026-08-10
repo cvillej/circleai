@@ -234,7 +234,7 @@ flowchart LR
 
 ### C00b — Issues Postgres schema (Alembic / 3NF)
 
-- [ ] **C00b — Issues Postgres schema (Alembic / 3NF)**
+- [x] **C00b — Issues Postgres schema (Alembic / 3NF)**
 
 **Goal:** Add a **separate PostgreSQL schema** for tracked issues (bug / change / feature) with requested / accepted / completed dates. Prefer **3NF**. Ship via **Alembic** only.
 
@@ -811,7 +811,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 ## Chunk checklist (board)
 
 - [x] C00 — Scaffold
-- [ ] C00b — Issues Postgres schema (Alembic / 3NF)
+- [x] C00b — Issues Postgres schema (Alembic / 3NF)
 - [ ] C01 — SOR schemas and models
 - [ ] C02 — GitSorAdapter
 - [ ] C03 — PlanIntegrity

@@ -5,6 +5,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool, text
 
+import circleai.issues.models  # noqa: F401 — register circleai tables on Base.metadata
 import repomagic.shapeup.models  # noqa: F401 — register shapeup tables on Base.metadata
 from repomagic.config import get_settings
 from repomagic.db import Base
@@ -47,6 +48,7 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         connection.execute(text("CREATE SCHEMA IF NOT EXISTS shapeup"))
+        connection.execute(text("CREATE SCHEMA IF NOT EXISTS circleai"))
         connection.commit()
 
         context.configure(

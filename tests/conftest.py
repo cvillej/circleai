@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+from circleai.config import find_repo_root
+from circleai.issues.db import create_session_factory
 
 
 @pytest.fixture
@@ -29,3 +36,67 @@ def temp_git_repo(tmp_path: Path) -> Path:
     )
 
     return repo
+
+
+def _load_database_url() -> str:
+    try:
+        from repomagic.config import get_settings, reset_settings_cache
+
+        reset_settings_cache()
+        return get_settings().database_url
+    except FileNotFoundError as exc:
+        pytest.skip(f"Postgres tests require a repo .env file: {exc}")
+
+
+def _database_is_reachable(database_url: str) -> None:
+    from sqlalchemy import create_engine
+
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except OperationalError as exc:
+        pytest.skip(f"Postgres is not reachable at DATABASE_URL: {exc}")
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def database_url() -> str:
+    url = _load_database_url()
+    _database_is_reachable(url)
+    return url
+
+
+@pytest.fixture(scope="session")
+def migrated_database(database_url: str) -> str:
+    repo_root = find_repo_root()
+    result = subprocess.run(
+        ["uv", "run", "alembic", "upgrade", "head"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        pytest.fail(
+            "alembic upgrade head failed:\n"
+            f"stdout:\n{result.stdout}\n"
+            f"stderr:\n{result.stderr}"
+        )
+    return database_url
+
+
+@pytest.fixture
+def db_session(migrated_database: str) -> Generator[Session, None, None]:
+    factory = create_session_factory(migrated_database)
+    session = factory()
+    session.execute(text("TRUNCATE circleai.issue"))
+    session.commit()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
