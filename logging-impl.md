@@ -474,7 +474,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 
 ### L07 — Handler instrumentation (span attrs + selective logs)
 
-- [ ] **L07 — Handler instrumentation**
+- [x] **L07 — Handler instrumentation**
 
 **Goal:** Enrich each tool call’s observability without happy-path INFO spam.
 
@@ -501,6 +501,8 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 **Out of scope:** DEBUG payload dumping (L08); domain child spans (L10)
 
 **Unblocks:** L08, L09
+
+**Notes:** Chokepoint is `_register_handler` in `handlers.py` — `with_instrumentation` sits inside `with_request_context` / `with_request_uow`. Unknown tools in `dispatch_tool` use the same instrumentation wrapper.
 
 ---
 
@@ -733,7 +735,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 | L04 | Compose Loki + Tempo + Grafana + Alloy | **Done** |
 | L05 | OTel TracerProvider + log correlation | **Done** |
 | L06 | `request_id` contextvars | **Done** |
-| L07 | Handler instrumentation (selective logs) | Pending |
+| L07 | Handler instrumentation (selective logs) | **Done** |
 | L08 | DEBUG payload + redaction | Pending |
 | L09 | Error-handling pass | Pending |
 | L10 | Domain child spans + hotspots | Pending |

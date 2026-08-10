@@ -31,6 +31,7 @@ from circleai.issues.exceptions import (
     IssuesError,
 )
 from circleai.logging.context import request_context
+from circleai.logging.instrument import with_instrumentation
 from circleai.issues.service import IssuesService
 from circleai.issues.status import IssueStatus
 from circleai.releases.exceptions import ReleaseNotFoundError
@@ -89,6 +90,7 @@ def with_request_context(handler):
 
 
 def _register_handler(name: str, handler):
+    handler = with_instrumentation(name, handler)
     if name not in _READ_ONLY_REPO_PLAN_TOOLS:
         handler = with_request_uow(handler)
     return with_request_context(handler)
@@ -885,8 +887,13 @@ handle_issue_complete = HANDLERS["issue_complete"]
 def dispatch_tool(ctx: TransitionContext, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     handler = HANDLERS.get(name)
     if handler is None:
+
+        def _unknown_tool(_ctx: TransitionContext, **_kwargs: Any) -> dict[str, Any]:
+            return _facade_reject(_ctx, f"unknown tool: {name}")
+
+        unknown_handler = with_request_context(with_instrumentation(name, _unknown_tool))
         if get_settings().database_url is not None:
             with uow_scope():
-                return _facade_reject(ctx, f"unknown tool: {name}")
-        return _facade_reject(ctx, f"unknown tool: {name}")
+                return unknown_handler(ctx, **arguments)
+        return unknown_handler(ctx, **arguments)
     return handler(ctx, **arguments)
