@@ -159,7 +159,7 @@ flowchart LR
 
 ### T01 — PlanAuditor (SOR invariants)
 
-- [ ] **T01 — PlanAuditor (SOR invariants)**
+- [x] **T01 — PlanAuditor (SOR invariants)**
 
 **Goal:** Load `.circleai/` via existing `GitSorAdapter` and assert global RepoPlan invariants from SDLC.
 
@@ -450,7 +450,7 @@ Test investment v1 is done when **T00–T09** are checked off and:
 ## Chunk checklist (board)
 
 - [x] T00 — Scaffold
-- [ ] T01 — PlanAuditor (SOR invariants)
+- [x] T01 — PlanAuditor (SOR invariants)
 - [ ] T02 — Wire auditor into C14
 - [ ] T03 — EvidenceAuditor (git + Policy A)
 - [ ] T04 — ScriptedMcpClient
