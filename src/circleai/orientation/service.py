@@ -1,0 +1,352 @@
+"""Pure-read WorkOrder projection for RepoPlan control (C10)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from circleai.betting.eligibility import head_eligible_shaped_pitch_id
+from circleai.betting.sync import active_pitch_id
+from circleai.consent.guards import blocking_approval_ids, has_blocking_approval
+from circleai.dispatch.guards import open_slices_in_backlog
+from circleai.execution.guards import claim_is_expired
+from circleai.git_sor.adapter import GitSorAdapter
+from circleai.git_sor.bundle import RepoPlanBundle
+from circleai.knowledge.service import AdrSummary, pack_accepted_adrs
+from circleai.models.enums import (
+    ApprovalKind,
+    ApprovalStatus,
+    DirtyState,
+    DispatchState,
+    FailFastSubtype,
+    PitchState,
+    SliceState,
+    WorkOrderAction,
+)
+from circleai.models.envelopes import SuccessEnvelope
+from circleai.models.plan import Plan, SessionClaim
+from circleai.models.work_order import WorkOrder
+from circleai.plan_integrity.dirty import stub_work_order
+
+ADR_KINDS: frozenset[ApprovalKind] = frozenset(
+    {
+        ApprovalKind.ADR_CREATE,
+        ApprovalKind.ADR_DEPRECATE,
+        ApprovalKind.ADR_SUPERSEDE,
+    }
+)
+
+_EMPTY_BACKLOG_ACTIONS: dict[DispatchState, WorkOrderAction] = {
+    DispatchState.EMPTY_BACKLOG_FILL_GAP: WorkOrderAction.FILL_GAP,
+    DispatchState.EMPTY_BACKLOG_READY_TO_SHIP: WorkOrderAction.READY_TO_SHIP,
+    DispatchState.EMPTY_BACKLOG_NEEDS_REPLAN: WorkOrderAction.NEEDS_REPLAN,
+}
+
+
+def _resolve_adapter(repo: Path | str | GitSorAdapter) -> GitSorAdapter:
+    if isinstance(repo, GitSorAdapter):
+        return repo
+    root = Path(repo) if isinstance(repo, str) else repo
+    return GitSorAdapter(repo_root=root)
+
+
+def pending_adr_approval_ids(bundle: RepoPlanBundle) -> list[str]:
+    """Return ids of pending ADR Approvals (non-blocking for arm/session)."""
+    return [
+        approval_id
+        for approval_id in bundle.plan.approvals_index
+        if (approval := bundle.approvals.get(approval_id)) is not None
+        and approval.status == ApprovalStatus.PENDING
+        and approval.kind in ADR_KINDS
+    ]
+
+
+def _build_warnings(adapter: GitSorAdapter) -> list[str]:
+    shas = adapter.unpushed_commit_shas()
+    if shas:
+        return [f"unpushed_commits: {len(shas)} local commit(s) not on upstream"]
+    return []
+
+
+def _adr_summary_dict(summary: AdrSummary) -> dict[str, Any]:
+    return {
+        "id": summary.id,
+        "status": summary.status.value,
+        "title": summary.title,
+        "supersedes": summary.supersedes,
+    }
+
+
+def _build_pack(bundle: RepoPlanBundle) -> dict[str, Any]:
+    plan = bundle.plan
+    pack: dict[str, Any] = {
+        "pitch_queue": list(plan.pitch_queue),
+        "backlog_order": list(plan.backlog_order),
+    }
+
+    active = active_pitch_id(plan)
+    if active is not None:
+        pack["active_pitch_id"] = active
+
+    head = head_eligible_shaped_pitch_id(plan)
+    if head is not None:
+        pack["head_eligible_shaped_pitch_id"] = head
+
+    if plan.dispatch.armed_slice_id is not None:
+        pack["armed_slice_id"] = plan.dispatch.armed_slice_id
+
+    if plan.session_claim is not None:
+        claim = plan.session_claim
+        pack["lease"] = {
+            "slice_id": claim.slice_id,
+            "holder": claim.holder,
+            "claimed_at": claim.claimed_at.isoformat(),
+            "expires_at": claim.expires_at.isoformat(),
+        }
+
+    blocking = blocking_approval_ids(bundle)
+    if blocking:
+        pack["pending_blocking_approval_ids"] = blocking
+
+    adr_pending = pending_adr_approval_ids(bundle)
+    if adr_pending:
+        pack["pending_adr_approval_ids"] = adr_pending
+
+    accepted = pack_accepted_adrs(bundle)
+    if accepted:
+        pack["accepted_adrs"] = [_adr_summary_dict(summary) for summary in accepted]
+
+    return pack
+
+
+def _queue_head_intent_pitch_id(plan: Plan) -> str | None:
+    if not plan.pitch_queue:
+        return None
+    head_id = plan.pitch_queue[0]
+    pitch = plan.pitches.get(head_id)
+    if pitch is not None and pitch.state == PitchState.INTENT:
+        return head_id
+    return None
+
+
+def _claimed_slice_id(plan: Plan) -> str | None:
+    claim = plan.session_claim
+    if claim is not None:
+        return claim.slice_id
+    for slice_id, record in plan.slices.items():
+        if record.state == SliceState.CLAIMED:
+            return slice_id
+    return None
+
+
+def _session_id_for_slice(plan: Plan, slice_id: str) -> str | None:
+    claim = plan.session_claim
+    if claim is not None and claim.slice_id == slice_id:
+        return claim.holder
+    record = plan.slices.get(slice_id)
+    if record is not None:
+        return record.holder
+    return None
+
+
+def _has_active_session(plan: Plan, *, now: datetime | None) -> bool:
+    if plan.dispatch.state == DispatchState.SESSION_ACTIVE:
+        return True
+    claim = plan.session_claim
+    return claim is not None and not claim_is_expired(claim, now=now)
+
+
+def _work_order_with_context(
+    bundle: RepoPlanBundle,
+    *,
+    include_pack: bool,
+    warnings: list[str],
+    **work_order_fields: Any,
+) -> WorkOrder:
+    plan = bundle.plan
+    return WorkOrder(
+        revision=bundle.manifest.revision,
+        dirty=plan.dirty,
+        dirty_reason=plan.dirty_reason,
+        pack=_build_pack(bundle) if include_pack else None,
+        warnings=list(warnings),
+        **work_order_fields,
+    )
+
+
+def _project_work_order(
+    bundle: RepoPlanBundle,
+    adapter: GitSorAdapter,
+    *,
+    now: datetime | None,
+    include_pack: bool,
+    warnings: list[str],
+) -> WorkOrder:
+    plan = bundle.plan
+    revision = bundle.manifest.revision
+
+    if plan.dirty in (DirtyState.TRANSITION_PENDING, DirtyState.CONFLICT):
+        work_order = stub_work_order(revision=revision, plan=plan)
+        if include_pack:
+            work_order.pack = _build_pack(bundle)
+        work_order.warnings = list(warnings)
+        return work_order
+
+    claim = plan.session_claim
+    if claim is not None and claim_is_expired(claim, now=now):
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=WorkOrderAction.RECLAIM_OR_ABANDON,
+            args={
+                "slice_id": claim.slice_id,
+                "holder": claim.holder,
+                "expires_at": claim.expires_at.isoformat(),
+                "actions": ["reclaim", "abandon_claim"],
+            },
+            rationale="SessionClaim lease expired; reclaim or abandon",
+        )
+
+    if _has_active_session(plan, now=now):
+        slice_id = _claimed_slice_id(plan)
+        session_id = _session_id_for_slice(plan, slice_id) if slice_id else None
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=WorkOrderAction.COMPLETE_SLICE,
+            args={
+                "slice_id": slice_id,
+                "session_id": session_id,
+                "alternatives": [WorkOrderAction.FAIL_FAST.value],
+                "fail_fast_subtypes": [subtype.value for subtype in FailFastSubtype],
+            },
+            rationale="Active session; complete slice with product evidence or fail_fast",
+        )
+
+    if plan.dispatch.state == DispatchState.DISPATCH_ARMED:
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=WorkOrderAction.START_SLICE,
+            args={"slice_id": plan.dispatch.armed_slice_id},
+            rationale="Dispatch is armed; agent may start_slice",
+        )
+
+    if has_blocking_approval(bundle):
+        approval_ids = blocking_approval_ids(bundle)
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=WorkOrderAction.WAIT_FOR_APPROVAL,
+            args={"approval_ids": approval_ids},
+            rationale="Blocking approval pending; wait for human resolve_gate",
+        )
+
+    if plan.dispatch.state == DispatchState.AWAIT_DISPATCH:
+        open_slices = open_slices_in_backlog(plan)
+        candidate = open_slices[0] if open_slices else None
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=WorkOrderAction.AWAIT_DISPATCH,
+            args={
+                "candidate_slice_id": candidate,
+                "active_pitch_id": active_pitch_id(plan),
+            },
+            rationale="Dispatch awaits human arm_dispatch before start_slice",
+        )
+
+    if plan.dispatch.state in _EMPTY_BACKLOG_ACTIONS:
+        action = _EMPTY_BACKLOG_ACTIONS[plan.dispatch.state]
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=action,
+            args={"active_pitch_id": active_pitch_id(plan)},
+            rationale=f"Active pitch backlog empty; next step is {action.value}",
+        )
+
+    head_shaped = head_eligible_shaped_pitch_id(plan)
+    if head_shaped is not None:
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=WorkOrderAction.PROPOSE_GATE,
+            args={"kind": ApprovalKind.BET.value, "pitch_id": head_shaped},
+            rationale="Head eligible shaped pitch ready for bet gate proposal",
+        )
+
+    adr_pending = pending_adr_approval_ids(bundle)
+    if adr_pending:
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=WorkOrderAction.WAIT_FOR_APPROVAL,
+            args={"approval_ids": adr_pending},
+            rationale="Pending ADR gate awaiting human resolve_gate",
+        )
+
+    if not plan.pitches:
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=WorkOrderAction.PITCH_UPSERT,
+            args={},
+            rationale="No pitches yet; start shaping with pitch_upsert",
+        )
+
+    head_intent = _queue_head_intent_pitch_id(plan)
+    if head_intent is not None:
+        return _work_order_with_context(
+            bundle,
+            include_pack=include_pack,
+            warnings=warnings,
+            action=WorkOrderAction.PITCH_MARK_SHAPED,
+            args={"pitch_id": head_intent},
+            rationale="Queue-head pitch is intent; mark shaped when fields are complete",
+        )
+
+    return _work_order_with_context(
+        bundle,
+        include_pack=include_pack,
+        warnings=warnings,
+        action=WorkOrderAction.IDLE,
+        args={},
+        rationale="No actionable work under current RepoPlan state",
+    )
+
+
+def orient(
+    repo: Path | str | GitSorAdapter,
+    *,
+    now: datetime | None = None,
+    include_pack: bool = True,
+) -> SuccessEnvelope:
+    """Load RepoPlan and return exactly one WorkOrder (SDLC orient; pure read)."""
+    adapter = _resolve_adapter(repo)
+    bundle = adapter.load()
+    plan = bundle.plan
+    warnings = _build_warnings(adapter)
+    work_order = _project_work_order(
+        bundle,
+        adapter,
+        now=now,
+        include_pack=include_pack,
+        warnings=warnings,
+    )
+    return SuccessEnvelope(
+        revision=bundle.manifest.revision,
+        dirty=plan.dirty,
+        dirty_reason=plan.dirty_reason,
+        work_order=work_order,
+    )

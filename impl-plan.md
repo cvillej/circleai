@@ -545,7 +545,7 @@ flowchart LR
 
 ### C10 — Orientation
 
-- [ ] **C10 — Orientation**
+- [x] **C10 — Orientation**
 
 **Goal:** Pure-read `orient` returning exactly one WorkOrder per closed priority order.
 
@@ -821,7 +821,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C07 — Dispatch
 - [x] C08 — Execution
 - [x] C09 — Knowledge
-- [ ] C10 — Orientation
+- [x] C10 — Orientation
 - [ ] C11 — TransitionApi + stdio MCP
 - [ ] C11b — Issues MCP surface
 - [ ] C12 — Human CLI
