@@ -132,7 +132,7 @@ flowchart LR
 
 ### T00 — Scaffold
 
-- [ ] **T00 — Scaffold**
+- [x] **T00 — Scaffold**
 
 **Goal:** Package stubs for auditors and journey helpers; confirm work board is in place.
 
@@ -449,7 +449,7 @@ Test investment v1 is done when **T00–T09** are checked off and:
 
 ## Chunk checklist (board)
 
-- [ ] T00 — Scaffold
+- [x] T00 — Scaffold
 - [ ] T01 — PlanAuditor (SOR invariants)
 - [ ] T02 — Wire auditor into C14
 - [ ] T03 — EvidenceAuditor (git + Policy A)
