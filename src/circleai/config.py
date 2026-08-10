@@ -60,6 +60,21 @@ class CircleAISettings(BaseSettings):
         validation_alias="CIRCLEAI_DB_STATEMENT_TIMEOUT_MS",
     )
     database_url: str | None = Field(default=None, validation_alias="DATABASE_URL")
+    log_level: str = Field(default="INFO", validation_alias="CIRCLEAI_LOG_LEVEL")
+    log_dir: Path = Field(
+        default_factory=lambda: find_repo_root() / "logs",
+        validation_alias="CIRCLEAI_LOG_DIR",
+    )
+    log_to_stderr: bool = Field(default=True, validation_alias="CIRCLEAI_LOG_TO_STDERR")
+    log_mcp_payload: bool = Field(
+        default=False,
+        validation_alias="CIRCLEAI_LOG_MCP_PAYLOAD",
+    )
+    otel_enabled: bool = Field(default=True, validation_alias="CIRCLEAI_OTEL_ENABLED")
+    otel_endpoint: str = Field(
+        default="http://localhost:4318",
+        validation_alias="CIRCLEAI_OTEL_ENDPOINT",
+    )
 
 
 def load_settings(*, env_file: Path | None = None) -> CircleAISettings:

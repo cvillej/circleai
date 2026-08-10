@@ -13,3 +13,7 @@ dumps/*.sql
 
 # Full database backups (may contain sensitive planning data)
 backup/*.sql
+
+# Runtime structured logs (L01+)
+logs/*
+!logs/.gitkeep

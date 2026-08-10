@@ -258,7 +258,7 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 
 ### L01 — Settings, `.env.example`, and `logs/` hygiene
 
-- [ ] **L01 — Settings, `.env.example`, and `logs/` hygiene**
+- [x] **L01 — Settings, `.env.example`, and `logs/` hygiene**
 
 **Goal:** Add typed config and env documentation for logging/OTel without changing runtime behavior yet.
 
@@ -697,7 +697,7 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 | Chunk | Title | Status |
 |-------|-------|--------|
 | L00 | Freeze logging research board | **Done** |
-| L01 | Settings + `.env.example` + `logs/` hygiene | Pending |
+| L01 | Settings + `.env.example` + `logs/` hygiene | **Done** |
 | L02 | Logging bootstrap module | Pending |
 | L03 | Wire MCP/CLI entrypoints | Pending |
 | L04 | Compose Loki + Tempo + Grafana + Alloy | Pending |
