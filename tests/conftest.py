@@ -90,7 +90,13 @@ def migrated_database(database_url: str) -> str:
 def db_session(migrated_database: str) -> Generator[Session, None, None]:
     factory = create_session_factory(migrated_database)
     session = factory()
-    session.execute(text("TRUNCATE circleai.issue"))
+    session.execute(
+        text(
+            "TRUNCATE circleai.pending_apply, circleai.working_document, "
+            "circleai.working_plan, circleai.working_manifest, "
+            "circleai.repo_workspace, circleai.issue CASCADE"
+        )
+    )
     session.commit()
     try:
         yield session

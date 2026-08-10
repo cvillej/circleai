@@ -440,7 +440,7 @@ flowchart LR
 
 ### S02 — Alembic 3NF working-store schema
 
-- [ ] **S02 — Alembic 3NF working-store schema**
+- [x] **S02 — Alembic 3NF working-store schema**
 
 **Goal:** Ship Postgres working-store tables via Alembic; SQLAlchemy models + empty `WorkspaceStore` CRUD skeleton.
 

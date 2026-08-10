@@ -6,6 +6,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool, text
 
 import circleai.issues.models  # noqa: F401 — register circleai tables on Base.metadata
+import circleai.workspace.models  # noqa: F401 — register workspace tables on Base.metadata
 import repomagic.shapeup.models  # noqa: F401 — register shapeup tables on Base.metadata
 from repomagic.config import get_settings
 from repomagic.db import Base
