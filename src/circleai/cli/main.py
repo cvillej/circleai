@@ -9,6 +9,7 @@ from typing import Any
 import typer
 
 from circleai.cli.display import print_envelope, print_issue_list, print_issue_result
+from circleai.logging import configure_logging, get_logger
 from circleai.cli.release import release_app
 from circleai.transition_api.context import TransitionContext, create_context
 from circleai.workspace.apply import apply_dict_file_bundle
@@ -72,6 +73,8 @@ def _exit_on_failure(result: dict[str, Any]) -> None:
 @app.callback()
 def main() -> None:
     """Human-only edges for CircleAI. All mutators inject actor=human."""
+    configure_logging()
+    get_logger(__name__).info("circleai_cli_starting")
 
 
 @app.command("orient")

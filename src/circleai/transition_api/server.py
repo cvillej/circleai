@@ -8,6 +8,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from circleai import __version__
+from circleai.logging import configure_logging, get_logger
 from circleai.transition_api.context import TransitionContext, create_context
 from circleai.transition_api.handlers import (
     handle_adr_get,
@@ -366,6 +367,8 @@ def main() -> None:
         print("Usage: circleai-mcp")
         print("Run with cwd = git repo root (or set CIRCLEAI_REPO_ROOT).")
         raise SystemExit(0)
+    configure_logging()
+    get_logger(__name__).info("circleai_mcp_starting")
     get_server().run(transport="stdio")
 
 

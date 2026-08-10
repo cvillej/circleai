@@ -324,7 +324,7 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 
 ### L03 — Wire bootstrap into MCP and CLI entrypoints
 
-- [ ] **L03 — Wire bootstrap into MCP and CLI entrypoints**
+- [x] **L03 — Wire bootstrap into MCP and CLI entrypoints**
 
 **Goal:** Ensure every real process configures logging before serving tools or CLI commands.
 
@@ -699,7 +699,7 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 | L00 | Freeze logging research board | **Done** |
 | L01 | Settings + `.env.example` + `logs/` hygiene | **Done** |
 | L02 | Logging bootstrap module | **Done** |
-| L03 | Wire MCP/CLI entrypoints | Pending |
+| L03 | Wire MCP/CLI entrypoints | **Done** |
 | L04 | Compose Loki + Tempo + Grafana + Alloy | Pending |
 | L05 | OTel TracerProvider + log correlation | Pending |
 | L06 | `request_id` contextvars | Pending |
