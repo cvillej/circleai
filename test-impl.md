@@ -224,7 +224,7 @@ flowchart LR
 
 ### T03 — EvidenceAuditor (git + Policy A)
 
-- [ ] **T03 — EvidenceAuditor (git + Policy A)**
+- [x] **T03 — EvidenceAuditor (git + Policy A)**
 
 **Goal:** Audit product evidence chain separate from `plan.json` machine state.
 
@@ -452,7 +452,7 @@ Test investment v1 is done when **T00–T09** are checked off and:
 - [x] T00 — Scaffold
 - [x] T01 — PlanAuditor (SOR invariants)
 - [x] T02 — Wire auditor into C14
-- [ ] T03 — EvidenceAuditor (git + Policy A)
+- [x] T03 — EvidenceAuditor (git + Policy A)
 - [ ] T04 — ScriptedMcpClient
 - [ ] T05 — MCP protocol smoke suite
 - [ ] T06 — Journey: golden path (ship)
