@@ -390,7 +390,7 @@ flowchart LR
 
 ### C05 — Betting
 
-- [ ] **C05 — Betting**
+- [x] **C05 — Betting**
 
 **Goal:** Pitch queue + Pitch machine (intent → shaped → active/shipped/cut) with field patch / replan rules.
 
@@ -816,7 +816,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C02 — GitSorAdapter
 - [x] C03 — PlanIntegrity
 - [x] C04 — ProcessMemory
-- [ ] C05 — Betting
+- [x] C05 — Betting
 - [ ] C06 — Consent
 - [ ] C07 — Dispatch
 - [ ] C08 — Execution
