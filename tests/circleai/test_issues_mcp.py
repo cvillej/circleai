@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from circleai.issues.service import IssuesService
 from circleai.models import RejectionCode
 from circleai.transition_api.context import TransitionContext
 from circleai.transition_api.handlers import (
@@ -18,32 +19,21 @@ from circleai.transition_api.handlers import (
     handle_orient,
 )
 from circleai.transition_api.server import get_server
+from circleai.workspace.store import WorkspaceStore
+from sync_test_helpers import seed_sor
 
 
-def _commit_readme(repo: Path) -> None:
-    readme = repo / "README.md"
-    readme.write_text("# test\n", encoding="utf-8")
-    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
-
-
-def _seed_sor(repo: Path) -> TransitionContext:
-    _commit_readme(repo)
-    ctx = TransitionContext.from_repo(repo)
-    result = ctx.integrity.run_durable_mutator(
-        action="seed",
-        expected_revision=0,
-        mutate=lambda _bundle: None,
-    )
-    assert result.ok is True
-    return ctx
+def _seed_sor(repo: Path, workspace_store: WorkspaceStore) -> TransitionContext:
+    integrity = seed_sor(repo, workspace_store)
+    return TransitionContext(adapter=integrity._adapter, integrity=integrity)
 
 
 def test_agent_issue_create_and_list(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     db_session: Session,
 ) -> None:
-    ctx = _seed_sor(temp_git_repo)
+    ctx = _seed_sor(temp_git_repo, workspace_store)
 
     create_result = handle_issue_create(
         ctx,
@@ -69,9 +59,10 @@ def test_agent_issue_create_and_list(
 
 def test_agent_cannot_accept_or_complete(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     db_session: Session,
 ) -> None:
-    ctx = _seed_sor(temp_git_repo)
+    ctx = _seed_sor(temp_git_repo, workspace_store)
     create_result = handle_issue_create(
         ctx,
         type="change",
@@ -91,9 +82,10 @@ def test_agent_cannot_accept_or_complete(
 
 def test_human_accept_and_complete_lifecycle(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     db_session: Session,
 ) -> None:
-    ctx = _seed_sor(temp_git_repo)
+    ctx = _seed_sor(temp_git_repo, workspace_store)
     create_result = handle_issue_create(
         ctx,
         type="feature",
@@ -115,9 +107,10 @@ def test_human_accept_and_complete_lifecycle(
 
 def test_invalid_type_rejected(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     db_session: Session,
 ) -> None:
-    ctx = _seed_sor(temp_git_repo)
+    ctx = _seed_sor(temp_git_repo, workspace_store)
 
     result = handle_issue_create(
         ctx,
@@ -130,12 +123,17 @@ def test_invalid_type_rejected(
     assert result["code"] == "invalid_issue_type"
 
 
-def test_issues_unavailable_orient_still_works(temp_git_repo: Path) -> None:
-    ctx = _seed_sor(temp_git_repo)
+def test_issues_unavailable_orient_still_works(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    ctx = _seed_sor(temp_git_repo, workspace_store)
 
-    with patch("circleai.transition_api.handlers.session_scope") as mock_scope:
-        mock_scope.side_effect = RuntimeError("DATABASE_URL is not configured.")
-
+    with patch.object(
+        IssuesService,
+        "create",
+        side_effect=OperationalError("statement", {}, Exception("db unavailable")),
+    ):
         issue_result = handle_issue_create(
             ctx,
             type="bug",

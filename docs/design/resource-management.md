@@ -247,8 +247,8 @@ Executable board: [sync-impl.md](../../sync-impl.md) (**RM01–RM04**). Do not s
 - [x] `uow_scope()` at TransitionApi edges; mutator + `_finalize_envelope` / orient share **one** Session (**RM02**)
 - [x] Tests bind fixture Session to ambient UoW; dual-session handler tests eliminated (**RM02**)
 - [x] Remove reliance on “commit before `handle_*`” as a required pattern (**RM02**)
-- [ ] Issue tools on same UoW rules (**RM03**)
-- [ ] Remove per-call `create_engine` from the request path (**RM03**)
+- [x] Issue tools on same UoW rules (**RM03**)
+- [x] Remove per-call `create_engine` from the request path (**RM03**)
 
 ### P2 → RM04 — Workspace-keyed writers (multi-repo first-class)
 

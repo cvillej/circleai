@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from circleai.workspace.store import WorkspaceStore
@@ -16,6 +17,7 @@ from circleai.dispatch import EmptyBacklogJudgment, after_complete_or_release
 from circleai.git_sor.adapter import GitSorAdapter
 from circleai.git_sor.paths import adr_path
 from circleai.host_enforcement.policy import validate_commit_policy
+from circleai.issues.service import IssuesService
 from circleai.models import (
     Actor,
     ApprovalKind,
@@ -786,9 +788,11 @@ def test_contract_issues_lifecycle_and_repo_plan_isolation(
     assert invalid_type["ok"] is False
     assert invalid_type["code"] == "invalid_issue_type"
 
-    with patch("circleai.transition_api.handlers.session_scope") as mock_scope:
-        mock_scope.side_effect = RuntimeError("DATABASE_URL is not configured.")
-        unavailable = handle_issue_create(
+    with patch.object(
+        IssuesService,
+        "create",
+        side_effect=OperationalError("statement", {}, Exception("db unavailable")),
+    ):        unavailable = handle_issue_create(
             context,
             type="bug",
             title="broken db",

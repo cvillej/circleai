@@ -163,13 +163,6 @@ def uow_scope(database_url: str | None = None) -> Generator[Session, None, None]
 
 @contextmanager
 def session_scope(database_url: str | None = None) -> Generator[Session, None, None]:
-    factory = get_session_factory(database_url)
-    session = factory()
-    try:
+    """Legacy alias: join or open request-scoped UoW."""
+    with uow_scope(database_url) as session:
         yield session
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()

@@ -22,7 +22,7 @@ from circleai.execution import (
     unblock,
 )
 from circleai.knowledge.service import adr_get, adr_list
-from circleai.issues.db import session_scope, uow_scope
+from circleai.issues.db import uow_scope
 from circleai.issues.exceptions import (
     InvalidIssueTypeError,
     InvalidReporterActorError,
@@ -56,20 +56,10 @@ _SESSION_REQUIRED_FAIL_FAST = frozenset(
     }
 )
 
-_ISSUE_TOOLS = frozenset(
-    {
-        "issue_create",
-        "issue_list",
-        "issue_get",
-        "issue_accept",
-        "issue_complete",
-    }
-)
-
 _READ_ONLY_REPO_PLAN_TOOLS = frozenset({"adr_list", "adr_get"})
 
 
-def with_repo_plan_uow(handler):
+def with_request_uow(handler):
     """Wrap a TransitionApi handler in request-scoped UoW when DATABASE_URL is set."""
 
     @wraps(handler)
@@ -82,10 +72,13 @@ def with_repo_plan_uow(handler):
     return wrapper
 
 
+with_repo_plan_uow = with_request_uow
+
+
 def _register_handler(name: str, handler):
-    if name in _ISSUE_TOOLS or name in _READ_ONLY_REPO_PLAN_TOOLS:
+    if name in _READ_ONLY_REPO_PLAN_TOOLS:
         return handler
-    return with_repo_plan_uow(handler)
+    return with_request_uow(handler)
 
 
 def _facade_reject(
@@ -645,7 +638,7 @@ def handle_issue_create(
     assert parsed_actor is not None
     revision, dirty, dirty_reason = _plan_snapshot(ctx)
     try:
-        with session_scope() as session:
+        with uow_scope() as session:
             service = IssuesService(session)
             issue = service.create(
                 type_code=type,
@@ -681,7 +674,7 @@ def handle_issue_list(
     revision, dirty, dirty_reason = _plan_snapshot(ctx)
     filter_status = IssueStatus(status) if status is not None else None
     try:
-        with session_scope() as session:
+        with uow_scope() as session:
             service = IssuesService(session)
             issues = service.list(type_code=type, status=filter_status)
             issue_payloads = [issue_to_dict(item) for item in issues]
@@ -710,7 +703,7 @@ def handle_issue_get(ctx: TransitionContext, *, issue_id: str, **_kwargs: Any) -
     assert parsed_id is not None
     revision, dirty, dirty_reason = _plan_snapshot(ctx)
     try:
-        with session_scope() as session:
+        with uow_scope() as session:
             service = IssuesService(session)
             issue = service.get(parsed_id)
             issue_payload = issue_to_dict(issue)
@@ -749,7 +742,7 @@ def handle_issue_accept(
     assert parsed_uuid is not None
     revision, dirty, dirty_reason = _plan_snapshot(ctx)
     try:
-        with session_scope() as session:
+        with uow_scope() as session:
             service = IssuesService(session)
             issue = service.accept(parsed_uuid)
             issue_payload = issue_to_dict(issue)
@@ -788,7 +781,7 @@ def handle_issue_complete(
     assert parsed_uuid is not None
     revision, dirty, dirty_reason = _plan_snapshot(ctx)
     try:
-        with session_scope() as session:
+        with uow_scope() as session:
             service = IssuesService(session)
             issue = service.complete(parsed_uuid)
             issue_payload = issue_to_dict(issue)
@@ -851,6 +844,11 @@ handle_patch_pitch = HANDLERS["patch_pitch"]
 handle_backlog_upsert = HANDLERS["backlog_upsert"]
 handle_unblock = HANDLERS["unblock"]
 handle_fix_tree = HANDLERS["fix_tree"]
+handle_issue_create = HANDLERS["issue_create"]
+handle_issue_list = HANDLERS["issue_list"]
+handle_issue_get = HANDLERS["issue_get"]
+handle_issue_accept = HANDLERS["issue_accept"]
+handle_issue_complete = HANDLERS["issue_complete"]
 
 
 def dispatch_tool(ctx: TransitionContext, name: str, arguments: dict[str, Any]) -> dict[str, Any]:

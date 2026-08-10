@@ -820,7 +820,7 @@ flowchart LR
 
 ### RM03 — Issues on UoW + request-path cleanup
 
-- [ ] **RM03 — Issues on UoW + request-path cleanup**
+- [x] **RM03 — Issues on UoW + request-path cleanup**
 
 **Goal:** Issue tools use the same Engine/UoW rules; eliminate remaining Engine-per-call / ad-hoc scopes on the MCP request path.
 
