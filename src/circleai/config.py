@@ -51,6 +51,14 @@ class CircleAISettings(BaseSettings):
         default=14400,
         validation_alias="CIRCLEAI_LEASE_TTL_SECONDS",
     )
+    db_lock_timeout_ms: int = Field(
+        default=5000,
+        validation_alias="CIRCLEAI_DB_LOCK_TIMEOUT_MS",
+    )
+    db_statement_timeout_ms: int = Field(
+        default=30000,
+        validation_alias="CIRCLEAI_DB_STATEMENT_TIMEOUT_MS",
+    )
     database_url: str | None = Field(default=None, validation_alias="DATABASE_URL")
 
 

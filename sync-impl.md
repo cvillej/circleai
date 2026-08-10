@@ -19,7 +19,7 @@ When a transition, guard, or invariant is unclear, **cite the SDLC table**. Narr
 
 ## How to use
 
-1. Work chunks in order (**S00 → S10**, then **S11a → S11f**, then **S12**). Do not start a chunk until its prerequisites are checked off.
+1. Work chunks in order (**S00 → S10**, then **S11a → S11b**, then **RM01 → RM04**, then **S11c → S11f**, then **S12**). Do not start a chunk until its prerequisites are checked off. **Do not start S11c until RM01–RM04 are checked off.**
 2. One chunk active at a time. Mark `- [ ]` → `- [x]` only when **Acceptance** passes.
 3. After each chunk, run the **Mandatory test scenarios** that chunk owns (see [Test scenarios](#mandatory-test-scenarios)) before marking done.
 4. Agents MUST NOT fire human-only edges as `actor=agent` in production paths; tests may simulate `actor=human`.
@@ -40,6 +40,7 @@ When a transition, guard, or invariant is unclear, **cite the SDLC table**. Narr
 | **Agent commits SOR** | MCP does **not** run `git commit` on the happy path. MCP returns a short **`commit_reminder`** with suggested message `circleai: <action> [<revision>]`. |
 | **Verify before trust** | Next MCP call reloads tree, verifies hashes vs pending bundle, then marks apply clean. No silent merge. |
 | **Git wins** | If PG working rows disagree with verified repo tree, rehydrate working store from repo. |
+| **Postgres resource management** | Process-scoped Engine, one Session/UoW per MCP tool call, workspace-keyed `FOR UPDATE`, fail-fast timeouts, exclusive test DB lease. Normative: [docs/design/resource-management.md](docs/design/resource-management.md). Implement as **RM01–RM04** before S11c. |
 
 ### What this pivot amends (not replaces)
 
@@ -358,9 +359,13 @@ flowchart LR
   S09 --> S10[S10_ScenarioTests]
   S10 --> S11a[S11a_LegacyHarness]
   S11a --> S11b[S11b_HappyPath]
-  S11b --> S11c[S11c_Residual]
-  S11b --> S11d[S11d_Evidence]
-  S11b --> S11e[S11e_SyncJourney]
+  S11b --> RM01[RM01_EngineTimeoutsLease]
+  RM01 --> RM02[RM02_RequestUoW]
+  RM02 --> RM03[RM03_IssuesUoW]
+  RM03 --> RM04[RM04_WorkspaceForUpdate]
+  RM04 --> S11c[S11c_Residual]
+  RM04 --> S11d[S11d_Evidence]
+  RM04 --> S11e[S11e_SyncJourney]
   S11c --> S11f[S11f_DomainContracts]
   S11d --> S11f
   S11e --> S11f
@@ -373,7 +378,9 @@ flowchart LR
 | Storage | S02–S05 | PG schema, hydrate, bundle, verify |
 | Behavior | S06–S09 | Mutators return files; MCP/CLI wire-up |
 | Proof | S10 | Scenario tests under dual-run flag |
-| Cutover | S11a–S11f | Remove MCP write/commit in thin slices |
+| Cutover (happy path) | S11a–S11b | Legacy extract; agent-apply happy path |
+| Resource management | RM01–RM04 | Engine, request UoW, issues UoW, workspace locks — **required before S11c** |
+| Cutover (remainder) | S11c–S11f | Residual dirty, evidence, test migrate, full suite |
 | Docs | S12 | Final doc sync |
 
 ---
@@ -748,6 +755,124 @@ flowchart LR
 
 **Unblocks scenarios:** T1, T3 machinery under always-on apply
 
+**Gate:** Do not start S11c until **RM01–RM04** are checked off. Resource contention made S11 thrash; implement [resource-management.md](docs/design/resource-management.md) for real first.
+
+---
+
+### RM01 — Engine, timeouts, test lease
+
+- [x] **RM01 — Engine, timeouts, test lease**
+
+**Goal:** Shared process Engine + fail-fast Postgres timeouts + exclusive pytest DB lease. No handler rewrite yet.
+
+**Prerequisites:** S11b; [docs/design/resource-management.md](docs/design/resource-management.md)
+
+**Touch:** [`src/circleai/issues/db.py`](src/circleai/issues/db.py), [`tests/conftest.py`](tests/conftest.py); small unit/integration tests under `tests/circleai/`.
+
+**Deliverables:**
+
+- Lazy process singleton `get_engine()` / shared `sessionmaker`; `session_scope()` uses it (stop `create_engine` per call)
+- On connect: `lock_timeout` + `statement_timeout` (seconds-scale defaults; overridable via settings if already patterned)
+- Session-scoped pytest advisory lock (or file lock) before migrate/TRUNCATE; second process fails with a clear message
+- Document “one pytest process per `DATABASE_URL`”
+
+**Acceptance:**
+
+- Focused: engine singleton identity test; lease contention test (subprocess or documented fixture)
+- `uv run pytest tests/circleai/test_sync_soft_draft.py tests/circleai/test_sync_durable.py tests/circleai/test_sync_verify.py` still green
+- Grep: request-path `session_scope` no longer constructs a new Engine each call
+
+**Out of scope:** collapsing integrity/orient scopes; `FOR UPDATE`; S11c+
+
+**Unblocks scenarios:** stable multi-process test substrate for RM02+
+
+---
+
+### RM02 — Request UoW for TransitionApi
+
+- [ ] **RM02 — Request UoW for TransitionApi**
+
+**Goal:** One Session / one commit per MCP tool call for RepoPlan handlers; tests bind the fixture Session.
+
+**Prerequisites:** RM01
+
+**Touch:** [`src/circleai/issues/db.py`](src/circleai/issues/db.py) (or small `circleai/db/uow.py`), [`src/circleai/transition_api/context.py`](src/circleai/transition_api/context.py), [`src/circleai/transition_api/handlers.py`](src/circleai/transition_api/handlers.py), [`tests/conftest.py`](tests/conftest.py), [`tests/circleai/sync_test_helpers.py`](tests/circleai/sync_test_helpers.py), handler-facing sync tests.
+
+**Deliverables:**
+
+- `uow_scope()` + ambient join (e.g. `contextvars`): open at handler edge; inner code joins, does not open a sibling session
+- Mutator path: integrity work + `_finalize_envelope` / orient share **one** UoW (collapse today’s integrity-close-then-orient-open split)
+- `workspace_integrity_scope` / `workspace_orient_scope` either become joiners or are replaced by UoW-aware helpers
+- Pytest: bind `db_session` into ambient UoW so `handle_*` does not open a second connection
+- Remove “must `commit()` before `handle_*` to avoid deadlock” as a required pattern (delete those commits where they were only lock workarounds)
+
+**Acceptance:**
+
+- Soft/durable/verify + a representative handler serialize test pass **without** dual-session pre-commits
+- Assert (test or review): one Session used across mutator + finalize for a single `handle_*`
+- No nested `session_scope` inside an open UoW on TransitionApi paths
+
+**Out of scope:** issues handlers (RM03); workspace `FOR UPDATE` (RM04); full `tests/circleai/` green
+
+**Unblocks scenarios:** deadlock-free handler tests for S11e/S11f migration
+
+---
+
+### RM03 — Issues on UoW + request-path cleanup
+
+- [ ] **RM03 — Issues on UoW + request-path cleanup**
+
+**Goal:** Issue tools use the same Engine/UoW rules; eliminate remaining Engine-per-call / ad-hoc scopes on the MCP request path.
+
+**Prerequisites:** RM02
+
+**Touch:** issue `handle_issue_*` in [`handlers.py`](src/circleai/transition_api/handlers.py); any remaining bare `session_scope()` callers in `src/circleai/`.
+
+**Deliverables:**
+
+- Each issue tool: one `uow_scope()` (or join ambient if already opened at a single facade)
+- `session_scope()` is either a thin wrapper over UoW for legacy callers or removed from production request paths
+- Grep clean: no `create_engine(` in request handlers; only `get_engine()` / factory
+
+**Acceptance:**
+
+- Issue-related tests that use Postgres still pass (e.g. T9 / issue CLI tests already in tree)
+- Grep acceptance as above
+
+**Out of scope:** `FOR UPDATE`; S11 domain migration
+
+**Unblocks scenarios:** T9 under shared Engine/UoW
+
+---
+
+### RM04 — Workspace-keyed writers (multi-repo first-class)
+
+- [ ] **RM04 — Workspace-keyed writers**
+
+**Goal:** Row-level isolation by `repo_workspace` so two MCP processes on different repos do not block each other; same-repo writers contend predictably.
+
+**Prerequisites:** RM03
+
+**Touch:** [`src/circleai/workspace/store.py`](src/circleai/workspace/store.py), mutator entry that opens workspace UoW, new concurrency tests.
+
+**Deliverables:**
+
+- After get-or-create: `SELECT … FOR UPDATE` on `repo_workspace` for working-store mutators (same Session as UoW)
+- Race-safe `get_or_create_workspace` (unique violation retry / upsert)
+- Tests:
+  - **Multi-repo:** two repos / two stores (or two threads/processes) mutate in parallel without cross-repo lock wait on happy path
+  - **Same-repo:** overlapping writers either serialize briefly or fail within `lock_timeout` / domain reject — no hang, no corrupt cache
+
+**Acceptance:**
+
+- New concurrency tests green with Postgres
+- Soft/durable/verify still green
+- [resource-management.md](docs/design/resource-management.md) §10 multi-repo / same-repo signals satisfied for automated coverage we can run in-repo
+
+**Out of scope:** relaxing SDLC one-claim; template DB / xdist (P3); starting S11c before this checkbox
+
+**Unblocks scenarios:** multi-repo MCP processes on shared Postgres; S11c+
+
 ---
 
 ### S11c — Residual dirty paths and fix_tree
@@ -756,7 +881,7 @@ flowchart LR
 
 **Goal:** Mutator callback failure and dirty rejection paths stop MCP-writing the tree; human `fix_tree` is the only production user of `legacy` write/commit.
 
-**Prerequisites:** S11b
+**Prerequisites:** S11b, **RM04**
 
 **WIP in tree:** `fix_tree` already uses `legacy`; some reject/callback paths already call `_persist_pending_apply`. Confirm behavior and tests.
 
@@ -783,7 +908,7 @@ flowchart LR
 
 **Goal:** Agent-committed SOR SHAs are visible to evidence audit; tree `manifest.last_sor_sha` catches up on subsequent applies.
 
-**Prerequisites:** S11b
+**Prerequisites:** S11b, **RM04**
 
 **WIP in tree:** [`evidence.py`](src/circleai/plan_audit/evidence.py) allows unset tree `last_sor_sha` when HEAD is already a SOR commit; orient `_maybe_sync_last_sor_sha` updates PG. Finish render/sync so next durable bundle embeds the SHA.
 
@@ -809,7 +934,7 @@ flowchart LR
 
 **Goal:** Scenario, journey, CLI, and MCP-wire tests use store + `finish_envelope` (or CLI `--apply-bundle`); remove production-style MCP write seeding.
 
-**Prerequisites:** S11b
+**Prerequisites:** S11b, **RM04**
 
 **WIP in tree:** Many sync/journey/CLI tests already take `workspace_store`; `_seed_sor_legacy` in scenarios may still use bare `PlanIntegrity` — replace with `write_tree_legacy` or agent-apply `seed_sor`.
 
@@ -937,6 +1062,7 @@ When flipping to agent-apply as the only path (**S11b–S11f**):
 | [docs/circleai-sdlc.md](docs/circleai-sdlc.md) | Normative SDLC; amended S00/S12 |
 | [docs/install-configure-use.md](docs/install-configure-use.md) | Operator setup; agent apply section S09/S12 |
 | [docs/design/infra.md](docs/design/infra.md) | Stack; persistence split amended S00/S12 |
+| [docs/design/resource-management.md](docs/design/resource-management.md) | Postgres Engine/UoW/locks/test lease; implement as RM01–RM04 before S11c |
 | [.cursor/rules/circleai.mdc](.cursor/rules/circleai.mdc) | Always-on agent rules; amended S00/S12 |
 
 ---

@@ -12,7 +12,12 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from circleai.config import find_repo_root
-from circleai.issues.db import create_session_factory
+from circleai.issues.db import (
+    get_engine,
+    get_session_factory,
+    release_test_db_lease,
+    try_acquire_test_db_lease,
+)
 
 
 @pytest.fixture
@@ -49,27 +54,35 @@ def _load_database_url() -> str:
 
 
 def _database_is_reachable(database_url: str) -> None:
-    from sqlalchemy import create_engine
-
-    engine = create_engine(database_url, pool_pre_ping=True)
+    engine = get_engine(database_url)
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
     except OperationalError as exc:
         pytest.skip(f"Postgres is not reachable at DATABASE_URL: {exc}")
+
+
+@pytest.fixture(scope="session")
+def postgres_test_lease(database_url: str) -> Generator[str, None, None]:
+    """Exclusive session-scoped lease: one pytest process per DATABASE_URL."""
+    engine = get_engine(database_url)
+    connection = engine.connect()
+    if not try_acquire_test_db_lease(connection, database_url):
+        connection.close()
+        pytest.fail(
+            "Another pytest process holds the CircleAI test DB lease for this DATABASE_URL. "
+            "Use one pytest process per DATABASE_URL."
+        )
+    try:
+        yield database_url
     finally:
-        engine.dispose()
+        release_test_db_lease(connection, database_url)
+        connection.close()
 
 
 @pytest.fixture(scope="session")
-def database_url() -> str:
-    url = _load_database_url()
-    _database_is_reachable(url)
-    return url
-
-
-@pytest.fixture(scope="session")
-def migrated_database(database_url: str) -> str:
+def migrated_database(postgres_test_lease: str) -> str:
+    database_url = postgres_test_lease
     repo_root = find_repo_root()
     result = subprocess.run(
         ["uv", "run", "alembic", "upgrade", "head"],
@@ -86,9 +99,16 @@ def migrated_database(database_url: str) -> str:
     return database_url
 
 
+@pytest.fixture(scope="session")
+def database_url() -> str:
+    url = _load_database_url()
+    _database_is_reachable(url)
+    return url
+
+
 @pytest.fixture
 def db_session(migrated_database: str) -> Generator[Session, None, None]:
-    factory = create_session_factory(migrated_database)
+    factory = get_session_factory(migrated_database)
     session = factory()
     session.execute(
         text(
