@@ -445,7 +445,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 
 ### L06 — Request context (`request_id` + contextvars)
 
-- [ ] **L06 — Request context (`request_id` + contextvars)**
+- [x] **L06 — Request context (`request_id` + contextvars)**
 
 **Goal:** Stable per-tool-call correlation id bound for the duration of handler execution.
 
@@ -732,7 +732,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 | L03 | Wire MCP/CLI entrypoints | **Done** |
 | L04 | Compose Loki + Tempo + Grafana + Alloy | **Done** |
 | L05 | OTel TracerProvider + log correlation | **Done** |
-| L06 | `request_id` contextvars | Pending |
+| L06 | `request_id` contextvars | **Done** |
 | L07 | Handler instrumentation (selective logs) | Pending |
 | L08 | DEBUG payload + redaction | Pending |
 | L09 | Error-handling pass | Pending |

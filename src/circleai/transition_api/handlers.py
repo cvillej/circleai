@@ -30,6 +30,7 @@ from circleai.issues.exceptions import (
     IssueNotFoundError,
     IssuesError,
 )
+from circleai.logging.context import request_context
 from circleai.issues.service import IssuesService
 from circleai.issues.status import IssueStatus
 from circleai.releases.exceptions import ReleaseNotFoundError
@@ -76,10 +77,21 @@ def with_request_uow(handler):
 with_repo_plan_uow = with_request_uow
 
 
+def with_request_context(handler):
+    """Wrap a TransitionApi handler in per-call request_id context."""
+
+    @wraps(handler)
+    def wrapper(ctx: TransitionContext, **kwargs: Any) -> dict[str, Any]:
+        with request_context():
+            return handler(ctx, **kwargs)
+
+    return wrapper
+
+
 def _register_handler(name: str, handler):
-    if name in _READ_ONLY_REPO_PLAN_TOOLS:
-        return handler
-    return with_request_uow(handler)
+    if name not in _READ_ONLY_REPO_PLAN_TOOLS:
+        handler = with_request_uow(handler)
+    return with_request_context(handler)
 
 
 def _facade_reject(
@@ -861,6 +873,8 @@ handle_patch_pitch = HANDLERS["patch_pitch"]
 handle_backlog_upsert = HANDLERS["backlog_upsert"]
 handle_unblock = HANDLERS["unblock"]
 handle_fix_tree = HANDLERS["fix_tree"]
+handle_adr_list = HANDLERS["adr_list"]
+handle_adr_get = HANDLERS["adr_get"]
 handle_issue_create = HANDLERS["issue_create"]
 handle_issue_list = HANDLERS["issue_list"]
 handle_issue_get = HANDLERS["issue_get"]
