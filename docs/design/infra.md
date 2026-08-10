@@ -36,7 +36,7 @@ flowchart LR
 | Store | Holds | Authority |
 |-------|-------|-----------|
 | **Git** (`.circleai/` + product tree) | RepoPlan machines, pitches, approvals, ADRs, decision log, revision/manifest, product evidence commits | **Authoritative** for CircleAI lifecycle |
-| **Postgres** | Issues (schema `circleai`); MCP **non-authoritative working store** (session/cache); Shape Up predecessor data; migration staging; optional read models / ops indexes | **Non-authoritative** for RepoPlan; never required to answer `orient` in v1; git wins on conflict |
+| **Postgres** | Issues (schema `circleai`); MCP **non-authoritative working store** (session/cache); Shape Up predecessor data; migration staging; optional read models / ops indexes | **Non-authoritative** for RepoPlan; never required to answer `orient` in v1; git wins on conflict. Session/UoW and test DB exclusivity: [resource-management.md](./resource-management.md) |
 
 If a value can be reconstructed from the last SOR commit on HEAD, it belongs in git (or is a disposable projection). If it is predecessor Shape Up data or operational bookkeeping outside the control-plane contract, it may live in Postgres.
 
@@ -94,6 +94,8 @@ Target consistency root (agent-apply pivot): in-memory RepoPlan apply → return
 **Engine:** PostgreSQL **16** (Alpine image in Compose — already `docker/compose.yml`).
 
 **Access stack:** SQLAlchemy 2.x + **psycopg3** + **Alembic** (existing).
+
+**Resource management:** Process-scoped engine, request-scoped Unit of Work, fail-fast lock timeouts, and test DB lease — see [resource-management.md](./resource-management.md). Domain concurrency stays optimistic (`expected_revision`); this doc covers session ownership and contention only.
 
 | Use | v1? | Notes |
 |-----|-----|-------|
