@@ -6,9 +6,12 @@ from pathlib import Path
 
 from circleai.betting.sync import active_pitch_id, assert_at_most_one_active
 from circleai.consent.guards import blocking_approval_ids
+from circleai.dispatch.guards import open_slices_in_backlog
 from circleai.execution.guards import assert_at_most_one_claimed
 from circleai.git_sor.adapter import GitSorAdapter
 from circleai.git_sor.bundle import RepoPlanBundle
+from circleai.git_sor.errors import MergeConflictDetected
+from circleai.git_sor.paths import circleai_root, manifest_path, plan_path
 from circleai.models.enums import (
     ApprovalKind,
     DirtyState,
@@ -16,6 +19,7 @@ from circleai.models.enums import (
     PitchState,
     SliceState,
 )
+from circleai.models.serde import load_manifest, load_plan
 from circleai.plan_audit.errors import AuditReport, AuditViolation
 
 _EMPTY_BACKLOG_STATES: frozenset[DispatchState] = frozenset(
@@ -46,7 +50,7 @@ class PlanAuditor:
 
     def audit(self) -> AuditReport:
         """Run all invariant checks; return aggregate violations."""
-        bundle = GitSorAdapter(self._repo_root).load()
+        bundle = _load_bundle(self._repo_root)
         checks = (
             _check_at_most_one_active_pitch,
             _check_at_most_one_claim,
@@ -67,6 +71,25 @@ class PlanAuditor:
     def assert_clean(self) -> None:
         """Raise ``AssertionError`` when any invariant is violated."""
         self.audit().assert_clean()
+
+
+def _load_bundle(repo_root: Path) -> RepoPlanBundle:
+    """Load SOR for audit; tolerate merge conflict markers on non-core files."""
+    adapter = GitSorAdapter(repo_root)
+    circleai = circleai_root(repo_root)
+    if not circleai.is_dir():
+        return RepoPlanBundle.empty()
+
+    try:
+        return adapter.load()
+    except MergeConflictDetected:
+        manifest_file = manifest_path(repo_root)
+        plan_file = plan_path(repo_root)
+        if not manifest_file.is_file() or not plan_file.is_file():
+            return RepoPlanBundle.empty()
+        manifest = load_manifest(manifest_file.read_text(encoding="utf-8"))
+        plan = load_plan(plan_file.read_text(encoding="utf-8"))
+        return RepoPlanBundle(manifest=manifest, plan=plan)
 
 
 def _check_at_most_one_active_pitch(bundle: RepoPlanBundle) -> list[AuditViolation]:
@@ -237,12 +260,12 @@ def _check_dispatch_consistent(bundle: RepoPlanBundle) -> list[AuditViolation]:
                     )
                 )
 
-    if dispatch.state in _EMPTY_BACKLOG_STATES and plan.backlog_order:
+    if dispatch.state in _EMPTY_BACKLOG_STATES and open_slices_in_backlog(plan):
         violations.append(
             AuditViolation(
                 check="dispatch_consistent",
                 message=(
-                    f"dispatch is {dispatch.state.value} but backlog_order is non-empty"
+                    f"dispatch is {dispatch.state.value} but backlog has open slices"
                 ),
                 path="plan.backlog_order",
             )

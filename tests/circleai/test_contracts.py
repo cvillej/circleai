@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from circleai.betting import ReplanBetFields, pitch_upsert, replan_bet
 from circleai.dispatch import EmptyBacklogJudgment, after_complete_or_release
+from circleai.git_sor.adapter import GitSorAdapter
 from circleai.git_sor.paths import adr_path
 from circleai.host_enforcement.policy import validate_commit_policy
 from circleai.models import (
@@ -26,6 +27,7 @@ from circleai.models import (
     SliceState,
     WorkOrderAction,
 )
+from circleai.plan_audit import PlanAuditor
 from circleai.models.plan import SessionClaim, SliceRecord
 from circleai.transition_api.handlers import (
     handle_arm_dispatch,
@@ -55,6 +57,15 @@ from contract_helpers import (
     seed_sor,
     start,
 )
+
+
+@pytest.fixture(autouse=True)
+def _assert_plan_consistent_after_contract(request: pytest.FixtureRequest, temp_git_repo: Path):
+    """Autouse end-state audit after each C14 contract test."""
+    yield
+    if request.node.get_closest_marker("no_plan_audit"):
+        return
+    PlanAuditor(temp_git_repo).assert_clean()
 
 
 @pytest.mark.parametrize(
@@ -717,3 +728,17 @@ def test_contract_issues_lifecycle_and_repo_plan_isolation(
     orient_result = handle_orient(context)
     assert orient_result["ok"] is True
     assert orient_result["work_order"] is not None
+
+
+@pytest.mark.no_plan_audit
+def test_contract_plan_auditor_catches_broken_post_condition(temp_git_repo: Path) -> None:
+    """Negative proof: end-state audit fixture path rejects corrupted SOR."""
+    context = seed_sor(temp_git_repo)
+    seed_active_pitch(context)
+
+    bundle = GitSorAdapter(temp_git_repo).load()
+    bundle.manifest.revision = -1
+    GitSorAdapter(temp_git_repo).write_working_tree(bundle)
+
+    with pytest.raises(AssertionError, match="revision_non_negative"):
+        PlanAuditor(temp_git_repo).assert_clean()

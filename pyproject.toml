@@ -36,6 +36,9 @@ packages = ["src/repomagic", "src/circleai"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "no_plan_audit: skip autouse PlanAuditor teardown for negative audit tests",
+]
 
 [tool.ruff]
 line-length = 100

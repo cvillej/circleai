@@ -199,7 +199,7 @@ flowchart LR
 
 ### T02 — Wire auditor into C14
 
-- [ ] **T02 — Wire auditor into C14**
+- [x] **T02 — Wire auditor into C14**
 
 **Goal:** Every existing contract test gets a free end-state sanity check.
 
@@ -451,7 +451,7 @@ Test investment v1 is done when **T00–T09** are checked off and:
 
 - [x] T00 — Scaffold
 - [x] T01 — PlanAuditor (SOR invariants)
-- [ ] T02 — Wire auditor into C14
+- [x] T02 — Wire auditor into C14
 - [ ] T03 — EvidenceAuditor (git + Policy A)
 - [ ] T04 — ScriptedMcpClient
 - [ ] T05 — MCP protocol smoke suite
