@@ -586,7 +586,7 @@ flowchart LR
 
 ### C11 — TransitionApi + stdio MCP
 
-- [ ] **C11 — TransitionApi + stdio MCP**
+- [x] **C11 — TransitionApi + stdio MCP**
 
 **Goal:** Publish the SDLC tool catalog over local stdio MCP; validate host-injected actor/session.
 
@@ -822,7 +822,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C08 — Execution
 - [x] C09 — Knowledge
 - [x] C10 — Orientation
-- [ ] C11 — TransitionApi + stdio MCP
+- [x] C11 — TransitionApi + stdio MCP
 - [ ] C11b — Issues MCP surface
 - [ ] C12 — Human CLI
 - [ ] C13 — Host enforcement

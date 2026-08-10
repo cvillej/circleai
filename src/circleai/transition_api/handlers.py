@@ -1,0 +1,538 @@
+"""TransitionApi tool handlers — domain dispatch and envelope shaping (C11)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from circleai.betting import PitchFields, patch_pitch, pitch_mark_shaped, pitch_reorder, pitch_upsert
+from circleai.consent import propose_gate, resolve_gate
+from circleai.dispatch import arm_dispatch
+from circleai.execution import (
+    SliceDef,
+    SplitChild,
+    backlog_upsert,
+    complete_slice,
+    fail_fast,
+    start_slice,
+    unblock,
+)
+from circleai.knowledge.service import adr_get, adr_list
+from circleai.models.approval import ApprovalDraft
+from circleai.models.enums import Actor, AdrStatus, FailFastSubtype, RejectionCode
+from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
+from circleai.orientation.service import orient
+from circleai.transition_api.context import TransitionContext
+from circleai.transition_api.serialize import (
+    adr_get_response,
+    adr_list_response,
+    envelope_to_dict,
+)
+
+_SESSION_REQUIRED_FAIL_FAST = frozenset(
+    {
+        FailFastSubtype.ABANDON_CLAIM,
+        FailFastSubtype.SPLIT_SLICE,
+        FailFastSubtype.BLOCKED,
+    }
+)
+
+
+def _facade_reject(
+    ctx: TransitionContext,
+    message: str,
+    *,
+    code: RejectionCode = RejectionCode.GUARD_FAILED,
+    actor: Actor | None = None,
+) -> dict[str, Any]:
+    bundle = ctx.integrity._load_bundle()
+    envelope = RejectionEnvelope(
+        code=code,
+        message=message,
+        actor=actor,
+        revision=bundle.manifest.revision,
+        dirty=bundle.plan.dirty,
+        dirty_reason=bundle.plan.dirty_reason,
+    )
+    return envelope_to_dict(_finalize_envelope(ctx, envelope))
+
+
+def _parse_actor(
+    ctx: TransitionContext,
+    raw: Any,
+    *,
+    required: bool = True,
+) -> tuple[Actor | None, dict[str, Any] | None]:
+    if raw is None:
+        if not required:
+            return None, None
+        return None, _facade_reject(ctx, "actor is required on mutators", code=RejectionCode.ILLEGAL_ACTOR)
+    try:
+        return Actor(raw), None
+    except ValueError:
+        return None, _facade_reject(
+            ctx,
+            f"invalid actor: {raw!r}",
+            code=RejectionCode.ILLEGAL_ACTOR,
+        )
+
+
+def _reject_human_only(
+    ctx: TransitionContext,
+    actor: Actor,
+    tool_name: str,
+) -> dict[str, Any] | None:
+    if actor == Actor.AGENT:
+        return _facade_reject(
+            ctx,
+            f"{tool_name} requires actor=human",
+            code=RejectionCode.ILLEGAL_ACTOR,
+            actor=actor,
+        )
+    return None
+
+
+def _require_session(
+    ctx: TransitionContext,
+    session_id: Any,
+    *,
+    tool_name: str,
+) -> dict[str, Any] | None:
+    if not session_id:
+        return _facade_reject(ctx, f"{tool_name} requires session_id")
+    return None
+
+
+def _finalize_envelope(
+    ctx: TransitionContext,
+    envelope: SuccessEnvelope | RejectionEnvelope,
+) -> SuccessEnvelope | RejectionEnvelope:
+    """Attach fresh WorkOrder from orient; mutators must return next WorkOrder."""
+    orient_env = orient(ctx.adapter)
+    if envelope.ok:
+        return SuccessEnvelope(
+            revision=orient_env.revision,
+            dirty=orient_env.dirty,
+            dirty_reason=orient_env.dirty_reason,
+            work_order=orient_env.work_order,
+        )
+    updates: dict[str, Any] = {}
+    if envelope.work_order is None:
+        updates["work_order"] = orient_env.work_order
+    if envelope.revision is None:
+        updates["revision"] = orient_env.revision
+    if envelope.dirty is None:
+        updates["dirty"] = orient_env.dirty
+        updates["dirty_reason"] = orient_env.dirty_reason
+    if updates:
+        return envelope.model_copy(update=updates)
+    return envelope
+
+
+def _mutator_response(
+    ctx: TransitionContext,
+    envelope: SuccessEnvelope | RejectionEnvelope,
+) -> dict[str, Any]:
+    return envelope_to_dict(_finalize_envelope(ctx, envelope))
+
+
+def handle_orient(ctx: TransitionContext, **_kwargs: Any) -> dict[str, Any]:
+    return envelope_to_dict(orient(ctx.adapter))
+
+
+def handle_arm_dispatch(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    expected_revision: int,
+    slice_id: str | None = None,
+    cancel: bool = False,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    assert parsed_actor is not None
+    if reject := _reject_human_only(ctx, parsed_actor, "arm_dispatch"):
+        return reject
+    result = arm_dispatch(
+        ctx.integrity,
+        actor=parsed_actor,
+        expected_revision=expected_revision,
+        slice_id=slice_id,
+        cancel=cancel,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_start_slice(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    expected_revision: int,
+    slice_id: str,
+    session_id: Any,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    if reject := _require_session(ctx, session_id, tool_name="start_slice"):
+        return reject
+    result = start_slice(
+        ctx.integrity,
+        slice_id=slice_id,
+        session_id=str(session_id),
+        expected_revision=expected_revision,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_complete_slice(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    expected_revision: int,
+    slice_id: str,
+    session_id: Any,
+    head_sha: str | None = None,
+    empty_judgment: str | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    if reject := _require_session(ctx, session_id, tool_name="complete_slice"):
+        return reject
+    result = complete_slice(
+        ctx.integrity,
+        slice_id=slice_id,
+        session_id=str(session_id),
+        expected_revision=expected_revision,
+        head_sha=head_sha,
+        empty_judgment=empty_judgment,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_fail_fast(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    expected_revision: int,
+    slice_id: str,
+    subtype: str,
+    session_id: Any = None,
+    abandon_outcome: str = "open",
+    blocked_reason: str | None = None,
+    split_children: list[dict[str, Any]] | None = None,
+    split_backlog_order: list[str] | None = None,
+    replan_backlog_order: list[str] | None = None,
+    replan_slices: dict[str, dict[str, Any]] | None = None,
+    reshape_gate_kind: str = "cut",
+    approval_id: str | None = None,
+    empty_judgment: str | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    resolved_subtype = FailFastSubtype(subtype)
+    if resolved_subtype in _SESSION_REQUIRED_FAIL_FAST:
+        if reject := _require_session(ctx, session_id, tool_name="fail_fast"):
+            return reject
+    children = None
+    if split_children is not None:
+        children = [SplitChild.model_validate(item) for item in split_children]
+    replan_slice_defs = None
+    if replan_slices is not None:
+        replan_slice_defs = {
+            sid: SliceDef.model_validate(defn) for sid, defn in replan_slices.items()
+        }
+    result = fail_fast(
+        ctx.integrity,
+        slice_id=slice_id,
+        subtype=resolved_subtype,
+        expected_revision=expected_revision,
+        session_id=str(session_id) if session_id is not None else None,
+        abandon_outcome=abandon_outcome,
+        blocked_reason=blocked_reason,
+        split_children=children,
+        split_backlog_order=split_backlog_order,
+        replan_backlog_order=replan_backlog_order,
+        replan_slices=replan_slice_defs,
+        reshape_gate_kind=reshape_gate_kind,
+        approval_id=approval_id,
+        empty_judgment=empty_judgment,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_propose_gate(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    expected_revision: int,
+    kind: str,
+    approval_id: str | None = None,
+    target_pitch_id: str | None = None,
+    target_adr_id: str | None = None,
+    draft: dict[str, Any] | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    normalized_draft = ApprovalDraft.model_validate(draft) if draft is not None else None
+    result = propose_gate(
+        ctx.integrity,
+        kind=kind,
+        expected_revision=expected_revision,
+        actor=parsed_actor,
+        approval_id=approval_id,
+        target_pitch_id=target_pitch_id,
+        target_adr_id=target_adr_id,
+        draft=normalized_draft,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_resolve_gate(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    expected_revision: int,
+    approval_id: str,
+    resolution: str,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    assert parsed_actor is not None
+    if reject := _reject_human_only(ctx, parsed_actor, "resolve_gate"):
+        return reject
+    result = resolve_gate(
+        ctx.integrity,
+        approval_id=approval_id,
+        resolution=resolution,
+        expected_revision=expected_revision,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_pitch_upsert(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    pitch_id: str,
+    queue_position: int | None = None,
+    fields: dict[str, Any] | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    pitch_fields = PitchFields.model_validate(fields or {})
+    result = pitch_upsert(
+        ctx.integrity,
+        pitch_id=pitch_id,
+        queue_position=queue_position,
+        fields=pitch_fields,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_pitch_mark_shaped(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    expected_revision: int,
+    pitch_id: str,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    result = pitch_mark_shaped(
+        ctx.integrity,
+        pitch_id=pitch_id,
+        expected_revision=expected_revision,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_pitch_reorder(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    ordered_ids: list[str],
+    expected_revision: int | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    result = pitch_reorder(
+        ctx.integrity,
+        ordered_ids=ordered_ids,
+        expected_revision=expected_revision,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_patch_pitch(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    pitch_id: str,
+    field: str,
+    value: str,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    result = patch_pitch(
+        ctx.integrity,
+        pitch_id=pitch_id,
+        field=field,
+        value=value,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_backlog_upsert(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    slices: list[dict[str, Any]],
+    backlog_order: list[str],
+    gap_fill: bool = False,
+    expected_revision: int | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    slice_defs: dict[str, SliceDef] = {}
+    for item in slices:
+        slice_id = item["id"]
+        slice_defs[slice_id] = SliceDef(
+            title=item.get("title", slice_id),
+            done_when=item.get("done_when", ""),
+            path_hints=item.get("path_hints", []),
+        )
+    result = backlog_upsert(
+        ctx.integrity,
+        slices=slice_defs,
+        backlog_order=backlog_order,
+        gap_fill=gap_fill,
+        expected_revision=expected_revision,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_unblock(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    expected_revision: int,
+    slice_id: str,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    result = unblock(
+        ctx.integrity,
+        slice_id=slice_id,
+        expected_revision=expected_revision,
+        actor=parsed_actor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_fix_tree(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    expected_revision: int | None = None,
+    force_sor: bool = True,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    assert parsed_actor is not None
+    if reject := _reject_human_only(ctx, parsed_actor, "fix_tree"):
+        return reject
+    result = ctx.integrity.fix_tree(
+        actor=parsed_actor,
+        expected_revision=expected_revision,
+        force_sor=force_sor,
+    )
+    return _mutator_response(ctx, result)
+
+
+def handle_adr_list(
+    ctx: TransitionContext,
+    *,
+    status: str | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    bundle = ctx.integrity._load_bundle()
+    filter_status = AdrStatus(status) if status is not None else None
+    summaries = adr_list(ctx.integrity, status=filter_status)
+    return adr_list_response(
+        revision=bundle.manifest.revision,
+        dirty=bundle.plan.dirty,
+        dirty_reason=bundle.plan.dirty_reason,
+        summaries=summaries,
+    )
+
+
+def handle_adr_get(ctx: TransitionContext, *, adr_id: str, **_kwargs: Any) -> dict[str, Any]:
+    bundle = ctx.integrity._load_bundle()
+    document = adr_get(ctx.integrity, adr_id)
+    return adr_get_response(
+        revision=bundle.manifest.revision,
+        dirty=bundle.plan.dirty,
+        dirty_reason=bundle.plan.dirty_reason,
+        document=document,
+    )
+
+
+HANDLERS: dict[str, Any] = {
+    "orient": handle_orient,
+    "arm_dispatch": handle_arm_dispatch,
+    "start_slice": handle_start_slice,
+    "complete_slice": handle_complete_slice,
+    "fail_fast": handle_fail_fast,
+    "propose_gate": handle_propose_gate,
+    "resolve_gate": handle_resolve_gate,
+    "pitch_upsert": handle_pitch_upsert,
+    "pitch_mark_shaped": handle_pitch_mark_shaped,
+    "pitch_reorder": handle_pitch_reorder,
+    "patch_pitch": handle_patch_pitch,
+    "backlog_upsert": handle_backlog_upsert,
+    "unblock": handle_unblock,
+    "fix_tree": handle_fix_tree,
+    "adr_list": handle_adr_list,
+    "adr_get": handle_adr_get,
+}
+
+
+def dispatch_tool(ctx: TransitionContext, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    handler = HANDLERS.get(name)
+    if handler is None:
+        return _facade_reject(ctx, f"unknown tool: {name}")
+    return handler(ctx, **arguments)
