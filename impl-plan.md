@@ -649,7 +649,7 @@ flowchart LR
 
 ### C12 — Human CLI
 
-- [ ] **C12 — Human CLI**
+- [x] **C12 — Human CLI**
 
 **Goal:** Thin Typer CLI for human edges with `actor=human`.
 
@@ -824,7 +824,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C10 — Orientation
 - [x] C11 — TransitionApi + stdio MCP
 - [x] C11b — Issues MCP surface
-- [ ] C12 — Human CLI
+- [x] C12 — Human CLI
 - [ ] C13 — Host enforcement
 - [ ] C14 — Contract tests
 - [ ] C15 — Agent / host docs
