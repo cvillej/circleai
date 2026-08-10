@@ -16,12 +16,22 @@ from circleai.workspace.models import (
     WorkingPlan,
 )
 from circleai.workspace.store import WorkspaceStore, normalize_repo_root
+from circleai.workspace.verify import (
+    VerifyOutcome,
+    VerifyStatus,
+    agent_apply_enabled,
+    verify_pending_apply,
+)
 
 __all__ = [
     "PendingApply",
     "RepoWorkspace",
     "VerifyMismatch",
+    "VerifyOutcome",
     "VerifyResult",
+    "VerifyStatus",
+    "agent_apply_enabled",
+    "verify_pending_apply",
     "WorkingDocument",
     "WorkingManifest",
     "WorkingPlan",

@@ -523,7 +523,7 @@ flowchart LR
 
 ### S05 — Verify path and pending_apply lifecycle
 
-- [ ] **S05 — Verify path and pending_apply lifecycle**
+- [x] **S05 — Verify path and pending_apply lifecycle**
 
 **Goal:** Implement verify-on-load and pending_apply PG lifecycle; wire into a pre-mutator hook (feature-flagged).
 

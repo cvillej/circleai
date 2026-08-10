@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TypeAlias
+from typing import TYPE_CHECKING, TypeAlias
 
 from circleai.git_sor.adapter import GitSorAdapter
 from circleai.git_sor.bundle import RepoPlanBundle
@@ -11,9 +11,14 @@ from circleai.git_sor.errors import MergeConflictDetected, SorCommitError
 from circleai.git_sor.paths import circleai_root, manifest_path, plan_path
 from circleai.models.enums import Actor, DirtyReason, DirtyState, RejectionCode
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
+from circleai.models.plan import Plan
 from circleai.models.serde import load_manifest, load_plan
 from circleai.plan_integrity.dirty import stub_work_order, transitions_blocked
 from circleai.process_memory import record_escape_hatch_repair
+from circleai.workspace.verify import VerifyStatus, agent_apply_enabled, verify_pending_apply
+
+if TYPE_CHECKING:
+    from circleai.workspace.store import WorkspaceStore
 
 MutateCallback: TypeAlias = Callable[[RepoPlanBundle], None]
 
@@ -21,8 +26,14 @@ MutateCallback: TypeAlias = Callable[[RepoPlanBundle], None]
 class PlanIntegrity:
     """Coordinate Dirty state, revision concurrency, and SOR durability."""
 
-    def __init__(self, adapter: GitSorAdapter) -> None:
+    def __init__(
+        self,
+        adapter: GitSorAdapter,
+        *,
+        workspace_store: WorkspaceStore | None = None,
+    ) -> None:
         self._adapter = adapter
+        self._workspace_store = workspace_store
 
     def apply_soft_draft(
         self,
@@ -31,6 +42,10 @@ class PlanIntegrity:
         actor: Actor | None = None,
     ) -> SuccessEnvelope | RejectionEnvelope:
         """Apply a soft draft write without SOR commit or revision bump."""
+        rejection = self._verify_before_mutator(actor=actor)
+        if rejection is not None:
+            return rejection
+
         bundle = self._load_bundle()
         if self._adapter.has_circleai_merge_conflict():
             return self._reject_merge_conflict(bundle)
@@ -59,6 +74,10 @@ class PlanIntegrity:
         is_retry: bool = False,
     ) -> SuccessEnvelope | RejectionEnvelope:
         """Run a durable mutator: transition_pending → SOR commit → revision++ → clean."""
+        rejection = self._verify_before_mutator(actor=actor)
+        if rejection is not None:
+            return rejection
+
         bundle = self._load_bundle()
 
         if self._adapter.has_circleai_merge_conflict():
@@ -219,6 +238,63 @@ class PlanIntegrity:
             bundle.manifest.last_sor_sha = sha
 
         return self._success(bundle)
+
+    def _verify_before_mutator(
+        self,
+        *,
+        actor: Actor | None = None,
+    ) -> RejectionEnvelope | None:
+        """When agent-apply is enabled, verify pending bundle before mutating."""
+        if not agent_apply_enabled() or self._workspace_store is None:
+            return None
+
+        outcome = verify_pending_apply(self._adapter.root, self._workspace_store)
+        if outcome.status != VerifyStatus.FAILED:
+            return None
+
+        revision = self._revision_for_verify_rejection()
+        recovery_plan = Plan(
+            dirty=outcome.dirty or DirtyState.CONFLICT,
+            dirty_reason=outcome.dirty_reason or DirtyReason.APPLY_FAILED,
+            recovery=outcome.recovery,
+        )
+        return RejectionEnvelope(
+            code=RejectionCode.GUARD_FAILED,
+            message="Pending file_bundle apply verification failed",
+            actor=actor,
+            revision=revision,
+            dirty=recovery_plan.dirty,
+            dirty_reason=recovery_plan.dirty_reason,
+            work_order=stub_work_order(
+                revision=revision,
+                plan=recovery_plan,
+            ),
+        )
+
+    def _revision_for_verify_rejection(self) -> int:
+        """Best-effort revision when tree may be partially applied."""
+        if self._workspace_store is None:
+            return 0
+
+        workspace = self._workspace_store.find_workspace(self._adapter.root)
+        if workspace is None:
+            return 0
+
+        manifest = self._workspace_store.get_manifest(workspace.id)
+        if manifest is not None:
+            return manifest.revision
+
+        pending = self._workspace_store.get_pending_apply(workspace.id)
+        if pending is not None and pending.expected_revision_after > 0:
+            return pending.expected_revision_after - 1
+
+        circleai = circleai_root(self._adapter.root)
+        if circleai.is_dir():
+            manifest_file = manifest_path(self._adapter.root)
+            if manifest_file.is_file():
+                return load_manifest(manifest_file.read_text(encoding="utf-8")).revision
+
+        return 0
 
     def _load_bundle(self) -> RepoPlanBundle:
         circleai = circleai_root(self._adapter.root)

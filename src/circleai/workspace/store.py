@@ -238,6 +238,10 @@ class WorkspaceStore:
             )
         )
 
+    def find_workspace(self, repo_root: str | Path) -> RepoWorkspace | None:
+        """Return workspace row for repo root, or None if never registered."""
+        return self._get_workspace_by_repo(repo_root)
+
     def _get_workspace_by_repo(self, repo_root: str | Path) -> RepoWorkspace | None:
         normalized = normalize_repo_root(repo_root)
         return self._session.scalar(
