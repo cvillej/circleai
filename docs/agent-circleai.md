@@ -45,7 +45,15 @@ Issue lifecycle does not write to `.circleai/`. If Postgres is unavailable, issu
 Authoritative plan state is **git only** under `.circleai/`:
 
 - Pitches, slices, approvals, dispatch, ADRs, decision log, revision/manifest
-- Never store RepoPlan state in Postgres
+- Never treat Postgres as **authoritative** plan state (MCP may use a non-authoritative working cache; see [sync-impl.md](../sync-impl.md))
+
+### Apply protocol (sync pivot — see sync-impl.md S00/S12)
+
+When mutating tools return a `file_bundle`:
+
+1. Write each returned path under `.circleai/` **exactly** (match `sha256` in the bundle).
+2. If `commit_reminder` is present (durable transitions), run the suggested SOR commit after saving files.
+3. Do not hand-edit `.circleai/` outside the returned bundle in normal flow.
 
 Agents MAY use draft/shaping tools (`pitch_upsert`, `backlog_upsert`, `propose_gate`, etc.) per SDLC actor rules. Agents MUST NOT self-authorize bets, ship/cut, or ADR status.
 

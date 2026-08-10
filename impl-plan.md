@@ -9,6 +9,8 @@ Executable work board for CircleAI v1. Check off one chunk at a time. Each chunk
 - [docs/design/c4-design.md](docs/design/c4-design.md) — containers and in-process components
 - [docs/design/infra.md](docs/design/infra.md) — Python / MCP / git SOR stack
 
+**Follow-on pivot (after v1 foundation):** [sync-impl.md](sync-impl.md) — Postgres working store + agent-apply protocol (chunks S00–S12). RepoPlan **authoritative** state stays in git; PG holds a non-authoritative working cache.
+
 When a transition, guard, or invariant is unclear, **cite the SDLC table**. Narrative in this file is guidance only.
 
 ---
@@ -75,7 +77,7 @@ Applies to every CircleAI Postgres schema (issues now; any future non-SOR tables
 
 1. **Prefer 3NF** — no redundant derived columns as authority; lookup tables for closed classifications; one fact per place. Denormalize only with an explicit, documented exception.
 2. **Alembic is mandatory** — all DDL lands as Alembic revisions under `alembic/versions/`; no hand-applied schema drift. Reuse the existing Alembic setup; new objects live in a **separate PostgreSQL schema** from `shapeup`.
-3. **RepoPlan stays in git** — pitches, slices, approvals, dispatch, ADRs, decision log, revision/manifest MUST NOT move into Postgres.
+3. **RepoPlan stays in git** — pitches, slices, approvals, dispatch, ADRs, decision log, revision/manifest MUST NOT be **authoritative** in Postgres. A non-authoritative MCP working store is defined in [sync-impl.md](sync-impl.md) (S02+).
 
 ### Issues domain (supporting)
 
