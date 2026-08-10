@@ -264,16 +264,16 @@ The C14 contract suite is the v1 proof bar. It exercises TransitionApi handlers,
 **Layer 2 — In-process MCP protocol tests (add next).** The official Python MCP SDK supports in-memory transport — no subprocess, no network:
 
 ```python
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.client import Client
 
 from circleai.transition_api.server import create_mcp_server
 
-async with create_connected_server_and_client_session(create_mcp_server()) as session:
-    tools = await session.list_tools()
-    result = await session.call_tool("orient", {})
+async with Client(create_mcp_server()) as client:
+    tools = await client.list_tools()
+    result = await client.call_tool("orient", {})
 ```
 
-Or use `Client(server)` when the SDK exposes the server object directly. This validates tool discovery, argument schemas, serialization, and the capability handshake — the same path a real host uses, minus stdio.
+Or pass `create_mcp_server()` directly to `Client` when the SDK exposes the server object. This validates tool discovery, argument schemas, serialization, and the capability handshake — the same path a real host uses, minus stdio.
 
 **Layer 3 — stdio smoke (optional).** Spawn `circleai-mcp` once in CI to catch "works in tests, fails when launched" issues (stdout pollution, missing entrypoint, wrong cwd).
 

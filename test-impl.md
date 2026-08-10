@@ -252,7 +252,7 @@ flowchart LR
 
 ### T04 — ScriptedMcpClient
 
-- [ ] **T04 — ScriptedMcpClient**
+- [x] **T04 — ScriptedMcpClient**
 
 **Goal:** Test helper that calls tools the way Cursor would — via MCP, with `actor` / `session_id`.
 
@@ -262,7 +262,7 @@ flowchart LR
 
 **Deliverables — `tests/circleai/journey_helpers/scripted_mcp_client.py`:**
 
-- Wrap `create_connected_server_and_client_session(create_mcp_server())` (official SDK in-memory transport)
+- Wrap `Client(create_mcp_server())` (mcp 2.0 in-memory transport via official SDK)
 - Accept `repo_root`; call `set_context(TransitionContext.from_repo(repo_root))` before session
 - Role helpers:
   - `as_human()` → injects `actor="human"`
@@ -453,7 +453,7 @@ Test investment v1 is done when **T00–T09** are checked off and:
 - [x] T01 — PlanAuditor (SOR invariants)
 - [x] T02 — Wire auditor into C14
 - [x] T03 — EvidenceAuditor (git + Policy A)
-- [ ] T04 — ScriptedMcpClient
+- [x] T04 — ScriptedMcpClient
 - [ ] T05 — MCP protocol smoke suite
 - [ ] T06 — Journey: golden path (ship)
 - [ ] T07 — Journey: pivot path
