@@ -265,7 +265,7 @@ flowchart LR
 
 ### C01 — SOR schemas and models
 
-- [ ] **C01 — SOR schemas and models**
+- [x] **C01 — SOR schemas and models**
 
 **Goal:** Define plaintext `.circleai/` serialization and Pydantic models for RepoPlan artifacts.
 
@@ -304,7 +304,7 @@ flowchart LR
 
 ### C02 — GitSorAdapter
 
-- [ ] **C02 — GitSorAdapter**
+- [x] **C02 — GitSorAdapter**
 
 **Goal:** Load/store `.circleai/` from a working tree and perform SOR commits via real `git`.
 
@@ -812,8 +812,8 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 
 - [x] C00 — Scaffold
 - [x] C00b — Issues Postgres schema (Alembic / 3NF)
-- [ ] C01 — SOR schemas and models
-- [ ] C02 — GitSorAdapter
+- [x] C01 — SOR schemas and models
+- [x] C02 — GitSorAdapter
 - [ ] C03 — PlanIntegrity
 - [ ] C04 — ProcessMemory
 - [ ] C05 — Betting
