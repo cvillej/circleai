@@ -133,11 +133,7 @@ class PlanIntegrity:
                 action=action,
                 from_revision=from_revision,
             )
-            self._persist_pending_apply(
-                bundle,
-                action=action,
-                apply_mode=ApplyMode.SOFT_DRAFT,
-            )
+            self._persist_dirty_markers(bundle)
             return RejectionEnvelope(
                 code=RejectionCode.GUARD_FAILED,
                 message=f"Mutator callback failed: {exc}",
@@ -312,36 +308,11 @@ class PlanIntegrity:
             suggested_commit_message=suggested_commit_message,
         )
 
-    def _persist_pending_apply(
-        self,
-        bundle: RepoPlanBundle,
-        *,
-        action: str,
-        apply_mode: ApplyMode,
-    ) -> None:
+    def _persist_dirty_markers(self, bundle: RepoPlanBundle) -> None:
         if self._workspace_store is None:
             return
-        repo_root = self._adapter.root
-        workspace_id = persist_bundle(self._workspace_store, repo_root, bundle)
-        fields = build_apply_envelope_fields(
-            bundle,
-            action,
-            apply_mode,
-            repo_root=repo_root,
-        )
-        file_bundle: list[FileBundleEntry] = fields["file_bundle"]
-        self._workspace_store.set_pending_apply(
-            workspace_id,
-            bundle_hash=fields["bundle_hash"],
-            apply_mode=apply_mode.value,
-            action=action,
-            expected_revision_after=bundle.manifest.revision,
-            suggested_commit_message=fields["suggested_commit_message"],
-            files=[
-                {"path": entry.path, "content": entry.content, "sha256": entry.sha256}
-                for entry in file_bundle
-            ],
-        )
+        workspace_id = persist_bundle(self._workspace_store, self._adapter.root, bundle)
+        self._workspace_store.clear_pending_apply(workspace_id)
 
     def _verify_before_mutator(
         self,
@@ -440,11 +411,7 @@ class PlanIntegrity:
     def _reject_merge_conflict(self, bundle: RepoPlanBundle) -> RejectionEnvelope:
         bundle.plan.dirty = DirtyState.CONFLICT
         bundle.plan.dirty_reason = DirtyReason.MERGE_CONFLICT
-        self._persist_pending_apply(
-            bundle,
-            action="merge_conflict",
-            apply_mode=ApplyMode.SOFT_DRAFT,
-        )
+        self._persist_dirty_markers(bundle)
         return RejectionEnvelope(
             code=RejectionCode.GUARD_FAILED,
             message="Merge conflict markers detected under .circleai/",
@@ -466,11 +433,7 @@ class PlanIntegrity:
     ) -> RejectionEnvelope:
         bundle.plan.dirty = DirtyState.CONFLICT
         bundle.plan.dirty_reason = DirtyReason.STALE_REVISION
-        self._persist_pending_apply(
-            bundle,
-            action="stale_revision",
-            apply_mode=ApplyMode.SOFT_DRAFT,
-        )
+        self._persist_dirty_markers(bundle)
         return RejectionEnvelope(
             code=RejectionCode.REVISION_MISMATCH,
             message=(

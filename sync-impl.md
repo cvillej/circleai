@@ -877,7 +877,7 @@ flowchart LR
 
 ### S11c — Residual dirty paths and fix_tree
 
-- [ ] **S11c — Residual dirty and fix_tree**
+- [x] **S11c — Residual dirty and fix_tree**
 
 **Goal:** Mutator callback failure and dirty rejection paths stop MCP-writing the tree; human `fix_tree` is the only production user of `legacy` write/commit.
 

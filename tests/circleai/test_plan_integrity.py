@@ -9,7 +9,8 @@ import pytest
 from sqlalchemy.orm import Session
 
 from circleai.git_sor import GitSorAdapter
-from circleai.git_sor.paths import pitch_path
+from circleai.git_sor.bundle import RepoPlanBundle
+from circleai.git_sor.paths import pitch_path, plan_path
 from circleai.models import Actor, DirtyReason, DirtyState, RejectionCode, WorkOrderAction
 from circleai.models.enums import PitchState
 from circleai.models.plan import Pitch
@@ -28,6 +29,34 @@ from sync_test_helpers import (
 
 def _integrity(repo: Path, store: WorkspaceStore) -> PlanIntegrity:
     return integrity_with_store(repo, store)
+
+
+def _workspace_id(store: WorkspaceStore, repo: Path):
+    return store.get_or_create_workspace(repo).id
+
+
+def _pg_plan(store: WorkspaceStore, repo: Path):
+    return store.get_plan(_workspace_id(store, repo))
+
+
+def _pending(store: WorkspaceStore, repo: Path):
+    return store.get_pending_apply(_workspace_id(store, repo))
+
+
+def _plan_tree_bytes(repo: Path) -> bytes:
+    plan_file = plan_path(repo)
+    return plan_file.read_bytes() if plan_file.is_file() else b""
+
+
+def _circleai_tree_snapshot(repo: Path) -> dict[str, bytes]:
+    circleai = repo / ".circleai"
+    if not circleai.is_dir():
+        return {}
+    return {
+        str(path.relative_to(repo)): path.read_bytes()
+        for path in circleai.rglob("*")
+        if path.is_file()
+    }
 
 
 def test_soft_draft_sets_draft_local_without_revision_bump(
@@ -104,6 +133,7 @@ def test_stale_revision_sets_conflict_and_orient_reload(
     workspace_store: WorkspaceStore,
 ) -> None:
     integrity = seed_sor(temp_git_repo, workspace_store)
+    tree_before = _circleai_tree_snapshot(temp_git_repo)
 
     result = integrity.run_durable_mutator(
         action="noop",
@@ -118,6 +148,13 @@ def test_stale_revision_sets_conflict_and_orient_reload(
     assert result.work_order is not None
     assert result.work_order.action == WorkOrderAction.ORIENT_RELOAD
 
+    plan_row = _pg_plan(workspace_store, temp_git_repo)
+    assert plan_row is not None
+    assert plan_row.dirty == DirtyState.CONFLICT.value
+    assert plan_row.dirty_reason == DirtyReason.STALE_REVISION.value
+    assert _pending(workspace_store, temp_git_repo) is None
+    assert _circleai_tree_snapshot(temp_git_repo) == tree_before
+
     reloaded = integrity._load_bundle()
     assert reloaded.plan.pitch_queue == []
     assert reloaded.manifest.revision == 1
@@ -128,6 +165,7 @@ def test_merge_conflict_sets_fix_tree_work_order(
     workspace_store: WorkspaceStore,
 ) -> None:
     integrity = seed_sor(temp_git_repo, workspace_store)
+    plan_before = _plan_tree_bytes(temp_git_repo)
     conflict_file = temp_git_repo / ".circleai" / "pitches" / "conflict.md"
     conflict_file.parent.mkdir(parents=True, exist_ok=True)
     conflict_file.write_text(
@@ -148,12 +186,20 @@ def test_merge_conflict_sets_fix_tree_work_order(
     assert result.work_order is not None
     assert result.work_order.action == WorkOrderAction.FIX_TREE
 
+    plan_row = _pg_plan(workspace_store, temp_git_repo)
+    assert plan_row is not None
+    assert plan_row.dirty == DirtyState.CONFLICT.value
+    assert plan_row.dirty_reason == DirtyReason.MERGE_CONFLICT.value
+    assert _pending(workspace_store, temp_git_repo) is None
+    assert _plan_tree_bytes(temp_git_repo) == plan_before
+
 
 def test_mutator_callback_failure_leaves_transition_pending(
     temp_git_repo: Path,
     workspace_store: WorkspaceStore,
 ) -> None:
     integrity = seed_sor(temp_git_repo, workspace_store)
+    tree_before = _circleai_tree_snapshot(temp_git_repo)
 
     def _fail(_bundle: RepoPlanBundle) -> None:
         raise RuntimeError("simulated failure")
@@ -172,10 +218,12 @@ def test_mutator_callback_failure_leaves_transition_pending(
     assert result.work_order.action == WorkOrderAction.RETRY_TRANSITION
     assert result.revision == 1
 
-    pending = workspace_store.get_pending_apply(
-        workspace_store.get_or_create_workspace(temp_git_repo).id
-    )
-    assert pending is not None
+    plan_row = _pg_plan(workspace_store, temp_git_repo)
+    assert plan_row is not None
+    assert plan_row.dirty == DirtyState.TRANSITION_PENDING.value
+    assert plan_row.dirty_reason == DirtyReason.TRANSITION_FAILED.value
+    assert _pending(workspace_store, temp_git_repo) is None
+    assert _circleai_tree_snapshot(temp_git_repo) == tree_before
 
 
 def test_transition_pending_blocks_new_durable_begin(
@@ -183,11 +231,17 @@ def test_transition_pending_blocks_new_durable_begin(
     workspace_store: WorkspaceStore,
 ) -> None:
     integrity = seed_sor(temp_git_repo, workspace_store)
-    bundle = integrity._load_bundle()
-    bundle.plan.dirty = DirtyState.TRANSITION_PENDING
-    bundle.plan.dirty_reason = DirtyReason.TRANSITION_FAILED
-    write_tree_legacy(temp_git_repo, bundle)
-    workspace_store.rehydrate_from_repo(temp_git_repo)
+
+    def _fail(_bundle: RepoPlanBundle) -> None:
+        raise RuntimeError("simulated failure")
+
+    failed = integrity.run_durable_mutator(
+        action="fail",
+        expected_revision=1,
+        mutate=_fail,
+    )
+    assert failed.ok is False
+    assert failed.dirty_reason == DirtyReason.TRANSITION_FAILED
 
     result = integrity.run_durable_mutator(
         action="blocked",
@@ -197,6 +251,7 @@ def test_transition_pending_blocks_new_durable_begin(
 
     assert result.ok is False
     assert result.code == RejectionCode.GUARD_FAILED
+    assert result.dirty_reason == DirtyReason.TRANSITION_FAILED
 
 
 def test_draft_local_does_not_block_durable_mutator(
