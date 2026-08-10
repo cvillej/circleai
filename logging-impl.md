@@ -410,7 +410,7 @@ Tempo is ready to receive OTLP from Alloy but will show no traces until **L05** 
 
 ### L05 — OpenTelemetry TracerProvider + log correlation
 
-- [ ] **L05 — OpenTelemetry TracerProvider + log correlation**
+- [x] **L05 — OpenTelemetry TracerProvider + log correlation**
 
 **Goal:** Export MCP SDK spans to Tempo and inject `trace_id`/`span_id` into structured logs.
 
@@ -436,6 +436,10 @@ Tempo is ready to receive OTLP from Alloy but will show no traces until **L05** 
 **Out of scope:** Custom child spans in domain code (L10); handler attribute enrichment (L07)
 
 **Unblocks:** L06
+
+#### L05 operator note
+
+With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool calls export spans to Tempo via Alloy (`CIRCLEAI_OTEL_ENDPOINT=http://localhost:4318`). Structured logs emitted during a spanned call include matching `trace_id` / `span_id` for Grafana trace→log correlation.
 
 ---
 
@@ -727,7 +731,7 @@ Tempo is ready to receive OTLP from Alloy but will show no traces until **L05** 
 | L02 | Logging bootstrap module | **Done** |
 | L03 | Wire MCP/CLI entrypoints | **Done** |
 | L04 | Compose Loki + Tempo + Grafana + Alloy | **Done** |
-| L05 | OTel TracerProvider + log correlation | Pending |
+| L05 | OTel TracerProvider + log correlation | **Done** |
 | L06 | `request_id` contextvars | Pending |
 | L07 | Handler instrumentation (selective logs) | Pending |
 | L08 | DEBUG payload + redaction | Pending |

@@ -12,6 +12,8 @@ dependencies = [
     "pydantic-settings>=2.7",
     "rich>=13.9",
     "sqlalchemy>=2.0",
+    "opentelemetry-exporter-otlp>=1.29",
+    "opentelemetry-sdk>=1.29",
     "structlog>=24.4",
     "typer>=0.15",
 ]
