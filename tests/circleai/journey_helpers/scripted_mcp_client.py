@@ -147,6 +147,50 @@ class ScriptedMcpClient:
             payload["empty_judgment"] = empty_judgment
         return await self.call("complete_slice", **payload)
 
+    async def fail_fast(
+        self,
+        expected_revision: int,
+        slice_id: str,
+        subtype: str,
+        *,
+        session_id: str | None = None,
+        abandon_outcome: str = "open",
+        blocked_reason: str | None = None,
+        split_children: list[dict[str, Any]] | None = None,
+        split_backlog_order: list[str] | None = None,
+        replan_backlog_order: list[str] | None = None,
+        replan_slices: dict[str, dict[str, Any]] | None = None,
+        reshape_gate_kind: str = "cut",
+        approval_id: str | None = None,
+        empty_judgment: str | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "expected_revision": expected_revision,
+            "slice_id": slice_id,
+            "subtype": subtype,
+            "abandon_outcome": abandon_outcome,
+            "reshape_gate_kind": reshape_gate_kind,
+            **kwargs,
+        }
+        if session_id is not None:
+            payload["session_id"] = session_id
+        if blocked_reason is not None:
+            payload["blocked_reason"] = blocked_reason
+        if split_children is not None:
+            payload["split_children"] = split_children
+        if split_backlog_order is not None:
+            payload["split_backlog_order"] = split_backlog_order
+        if replan_backlog_order is not None:
+            payload["replan_backlog_order"] = replan_backlog_order
+        if replan_slices is not None:
+            payload["replan_slices"] = replan_slices
+        if approval_id is not None:
+            payload["approval_id"] = approval_id
+        if empty_judgment is not None:
+            payload["empty_judgment"] = empty_judgment
+        return await self.call("fail_fast", **payload)
+
     async def pitch_upsert(
         self,
         pitch_id: str,

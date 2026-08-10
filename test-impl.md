@@ -338,7 +338,7 @@ Scenario (`ScriptedMcpClient` + real git commits):
 
 ### T07 — Journey: pivot path
 
-- [ ] **T07 — Journey: pivot path**
+- [x] **T07 — Journey: pivot path**
 
 **Goal:** `replan_bet` + `fill_gap` mid-bet without breaking invariants.
 
@@ -456,6 +456,6 @@ Test investment v1 is done when **T00–T09** are checked off and:
 - [x] T04 — ScriptedMcpClient
 - [x] T05 — MCP protocol smoke suite
 - [x] T06 — Journey: golden path (ship)
-- [ ] T07 — Journey: pivot path
+- [x] T07 — Journey: pivot path
 - [ ] T08 — Journey: multi-pitch lifecycle
 - [ ] T09 — IssuesAuditor (Postgres)
