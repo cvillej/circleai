@@ -1,5 +1,6 @@
 """Postgres working store and sync helpers (S01+)."""
 
+from circleai.workspace.bundle import build_apply_envelope_fields, render_file_bundle
 from circleai.workspace.checksums import (
     VerifyMismatch,
     VerifyResult,
@@ -25,8 +26,10 @@ __all__ = [
     "WorkingManifest",
     "WorkingPlan",
     "WorkspaceStore",
+    "build_apply_envelope_fields",
     "compute_bundle_hash",
     "normalize_repo_root",
+    "render_file_bundle",
     "sha256_file_content",
     "verify_bundle_against_tree",
 ]

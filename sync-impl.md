@@ -496,7 +496,7 @@ flowchart LR
 
 ### S04 — Bundle renderer (RepoPlanBundle → file_bundle)
 
-- [ ] **S04 — Bundle renderer**
+- [x] **S04 — Bundle renderer**
 
 **Goal:** Render a `RepoPlanBundle` into `file_bundle` + `bundle_hash` using existing serde (mirror current dual-write output).
 
