@@ -282,7 +282,7 @@ flowchart LR
 
 ### T05 — MCP protocol smoke suite
 
-- [ ] **T05 — MCP protocol smoke suite**
+- [x] **T05 — MCP protocol smoke suite**
 
 **Goal:** CI guard for tool catalog, schemas, and wire path.
 
@@ -295,7 +295,7 @@ flowchart LR
 - `list_tools` snapshot: all 21 tool names registered (match server.py)
 - `orient` returns WorkOrder envelope keys (`ok`, `work_order`, `revision`)
 - Illegal actor: agent `arm_dispatch` rejected
-- Optional: one stdio subprocess smoke (`uv run circleai-mcp --help` or minimal Inspector) — **one test only**
+- Optional: one stdio subprocess smoke (`uv run circleai-mcp --help` or minimal Inspector) — **one test only**; covered by `test_circleai_mcp_help_exits_zero` in `test_transition_api.py` (Layer 3)
 
 **Acceptance:**
 
@@ -454,7 +454,7 @@ Test investment v1 is done when **T00–T09** are checked off and:
 - [x] T02 — Wire auditor into C14
 - [x] T03 — EvidenceAuditor (git + Policy A)
 - [x] T04 — ScriptedMcpClient
-- [ ] T05 — MCP protocol smoke suite
+- [x] T05 — MCP protocol smoke suite
 - [ ] T06 — Journey: golden path (ship)
 - [ ] T07 — Journey: pivot path
 - [ ] T08 — Journey: multi-pitch lifecycle

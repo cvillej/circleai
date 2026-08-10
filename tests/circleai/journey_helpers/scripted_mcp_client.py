@@ -83,6 +83,11 @@ class ScriptedMcpClient:
         raw = await self._client.call_tool(name, merged)
         return parse_tool_result(raw)
 
+    async def list_tools(self) -> list[str]:
+        assert self._client is not None
+        result = await self._client.list_tools()
+        return sorted(tool.name for tool in result.tools)
+
     async def orient(self) -> dict[str, Any]:
         return await self.call("orient")
 
