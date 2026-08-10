@@ -471,7 +471,7 @@ Install paths for the plugin package:
 
 ### I01 — Cursor Plugin package layout (`plugins/circleai/`)
 
-- [ ] **I01 — Cursor Plugin package layout**
+- [x] **I01 — Cursor Plugin package layout**
 
 **Goal:** Package existing Cursor pack + MCP template as an installable Cursor Plugin at **`plugins/circleai/`**.
 

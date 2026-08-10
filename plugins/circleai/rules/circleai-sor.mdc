@@ -1,0 +1,23 @@
+---
+description: CircleAI RepoPlan SOR — never hand-edit .circleai/ outside MCP file_bundle
+globs: .circleai/**
+alwaysApply: false
+---
+
+# CircleAI SOR (`.circleai/`)
+
+RepoPlan source of record is git plaintext under `.circleai/`. Postgres is never authoritative.
+
+## MUST
+
+- Apply `.circleai/` changes only from MCP-returned `file_bundle` entries (match path + `sha256`).
+- Commit SOR separately when `commit_reminder` / `apply_mode=durable_transition` is present:
+  `git add .circleai && git commit -m "<suggested_commit_message>"`
+- Keep product commits and SOR commits separate (policy A).
+
+## MUST NOT
+
+- Hand-edit pitch, slice, approval, ADR, or manifest files outside a returned bundle.
+- Fold `.circleai/` changes into product commits.
+
+Full guide: @docs/agent-intro.md (apply protocol section).

@@ -1,0 +1,20 @@
+{
+  "name": "circleai",
+  "version": "0.1.0",
+  "description": "Human-in-the-loop RepoPlan MCP: orient-first WorkOrders, file_bundle apply, and HITL gates for git-native .circleai/ SOR.",
+  "author": {
+    "name": "CircleAI"
+  },
+  "keywords": ["circleai", "mcp", "repoplan", "hitl", "sdlc"],
+  "variables": {
+    "type": "object",
+    "properties": {
+      "CIRCLEAI_INSTALL": {
+        "type": "string",
+        "title": "CircleAI install path",
+        "description": "Absolute path to the CircleAI checkout or install directory used to run `uv run circleai-mcp`."
+      }
+    },
+    "required": ["CIRCLEAI_INSTALL"]
+  }
+}

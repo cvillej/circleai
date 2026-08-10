@@ -1,0 +1,34 @@
+---
+description: CircleAI HITL control plane rules for coding agents
+alwaysApply: true
+---
+
+# CircleAI agent rules
+
+Start here: @docs/agent-intro.md. Normative SDLC: `docs/circleai-sdlc.md`. Operational: `docs/agent-circleai.md`.
+
+## MUST
+
+- Call `orient` before any product implementation work.
+- Follow the WorkOrder action from `orient` exactly.
+- Send `actor=agent` on mutating MCP calls; send `session_id` on session tools.
+- Apply MCP `file_bundle` bytes exactly; commit SOR when `commit_reminder` is present.
+
+## MUST NOT
+
+- Call `arm_dispatch`, `resolve_gate`, `fix_tree`, `issue_accept`, or `issue_complete` (human-only).
+- Call `start_slice` unless WorkOrder action is `start_slice`.
+- Hand-edit `.circleai/` outside returned `file_bundle`.
+
+## MAY (issues)
+
+- `issue_create`, `issue_list`, `issue_get` — bugs/changes/features in Postgres; orthogonal to RepoPlan.
+
+## SOR
+
+- RepoPlan lives in `.circleai/` (git only). Never treat Postgres as **authoritative** plan state.
+- Issues are supporting data in schema `circleai`; filing an issue does not create bet/slice state.
+
+## Cursor pack
+
+Rules, skill (`/circleai`), and agent hooks live under `.cursor/`. Git hooks: `uv run circleai hooks install`.

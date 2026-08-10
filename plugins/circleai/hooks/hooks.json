@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeMCPExecution": [
+      {
+        "command": "./scripts/circleai-deny-human-mcp.py",
+        "failClosed": true
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "./scripts/circleai-apply-reminder.py",
+        "matcher": "MCP"
+      }
+    ],
+    "afterMCPExecution": [
+      {
+        "command": "./scripts/circleai-apply-reminder.py"
+      }
+    ]
+  }
+}

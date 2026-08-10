@@ -1,0 +1,16 @@
+{
+  "name": "circleai-marketplace",
+  "owner": {
+    "name": "CircleAI"
+  },
+  "metadata": {
+    "description": "CircleAI Cursor plugins for RepoPlan MCP onboarding."
+  },
+  "plugins": [
+    {
+      "name": "circleai",
+      "source": "plugins/circleai",
+      "description": "RepoPlan MCP control plane with rules, skill, hooks, and configured circleai-mcp server."
+    }
+  ]
+}

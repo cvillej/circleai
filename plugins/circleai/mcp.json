@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "circleai": {
+      "command": "uv",
+      "args": ["run", "--directory", "${CIRCLEAI_INSTALL}", "circleai-mcp"],
+      "cwd": "${workspaceFolder}"
+    }
+  }
+}
