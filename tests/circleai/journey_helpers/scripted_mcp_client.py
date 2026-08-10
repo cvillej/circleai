@@ -197,3 +197,37 @@ class ScriptedMcpClient:
             draft=draft,
             **kwargs,
         )
+
+    async def resolve_gate(
+        self,
+        expected_revision: int,
+        approval_id: str,
+        resolution: str,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        return await self.call(
+            "resolve_gate",
+            expected_revision=expected_revision,
+            approval_id=approval_id,
+            resolution=resolution,
+            **kwargs,
+        )
+
+    async def backlog_upsert(
+        self,
+        slices: list[dict[str, Any]],
+        backlog_order: list[str],
+        *,
+        gap_fill: bool = False,
+        expected_revision: int | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "slices": slices,
+            "backlog_order": backlog_order,
+            "gap_fill": gap_fill,
+            **kwargs,
+        }
+        if expected_revision is not None:
+            payload["expected_revision"] = expected_revision
+        return await self.call("backlog_upsert", **payload)

@@ -308,7 +308,7 @@ flowchart LR
 
 ### T06 — Journey: golden path (ship)
 
-- [ ] **T06 — Journey: golden path (ship)**
+- [x] **T06 — Journey: golden path (ship)**
 
 **Goal:** Long consumer-path test: one bet, multiple slices, ship.
 
@@ -455,7 +455,7 @@ Test investment v1 is done when **T00–T09** are checked off and:
 - [x] T03 — EvidenceAuditor (git + Policy A)
 - [x] T04 — ScriptedMcpClient
 - [x] T05 — MCP protocol smoke suite
-- [ ] T06 — Journey: golden path (ship)
+- [x] T06 — Journey: golden path (ship)
 - [ ] T07 — Journey: pivot path
 - [ ] T08 — Journey: multi-pitch lifecycle
 - [ ] T09 — IssuesAuditor (Postgres)

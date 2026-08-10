@@ -140,8 +140,8 @@ def start(context: TransitionContext, revision: int, *, slice_id: str = "s1", se
 def product_commit(repo: Path, slice_id: str, *, message: str = "implement slice") -> str:
     src = repo / "src"
     src.mkdir(exist_ok=True)
-    (src / "main.py").write_text("print('ok')\n", encoding="utf-8")
-    subprocess.run(["git", "add", "src/main.py"], cwd=repo, check=True, capture_output=True)
+    (src / f"{slice_id}.py").write_text(f"print('{slice_id}')\n", encoding="utf-8")
+    subprocess.run(["git", "add", f"src/{slice_id}.py"], cwd=repo, check=True, capture_output=True)
     trailer = suggested_trailer(slice_id)
     subprocess.run(
         ["git", "commit", "-m", f"{message}\n\n{trailer}"],
