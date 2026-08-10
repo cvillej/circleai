@@ -79,6 +79,10 @@ def print_issue(issue: dict[str, Any]) -> None:
     )
     if issue.get("reporter_actor"):
         console.print(f"[dim]reporter={issue['reporter_actor']}[/dim]")
+    if issue.get("target_release"):
+        console.print(f"[dim]target_release={issue['target_release']}[/dim]")
+    if issue.get("fixed_in_release"):
+        console.print(f"[dim]fixed_in_release={issue['fixed_in_release']}[/dim]")
 
 
 def print_issue_list(issues: list[dict[str, Any]]) -> None:

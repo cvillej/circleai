@@ -69,6 +69,8 @@ Issues are orthogonal to bet/slice dispatch. Agents file issues via MCP; humans 
 
 - [docs/agent-intro.md](docs/agent-intro.md) — agent onboarding (Cursor pack, WorkOrder, apply protocol)
 - [docs/install-configure-use.md](docs/install-configure-use.md) — install, Cursor MCP, first-use walkthrough, testing research
+- [install-impl.md](install-impl.md) — Cursor plugin distribution work board
+- [release-impl.md](release-impl.md) — unified versioning and release cut work board
 - [test-impl.md](test-impl.md) — phased test implementation work board (auditors, MCP journeys)
 - [docs/circleai-sdlc.md](docs/circleai-sdlc.md) — state machines, WorkOrder priority, transition catalog
 - [docs/agent-circleai.md](docs/agent-circleai.md) — agent and host rules

@@ -3,7 +3,10 @@
     "circleai": {
       "command": "uv",
       "args": ["run", "--directory", "${CIRCLEAI_INSTALL}", "circleai-mcp"],
-      "cwd": "${workspaceFolder}"
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "CIRCLEAI_EXPECTED_VERSION": "0.1.0"
+      }
     }
   }
 }

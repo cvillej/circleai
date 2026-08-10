@@ -32,6 +32,7 @@ from circleai.issues.exceptions import (
 )
 from circleai.issues.service import IssuesService
 from circleai.issues.status import IssueStatus
+from circleai.releases.exceptions import ReleaseNotFoundError
 from circleai.models.approval import ApprovalDraft
 from circleai.models.enums import Actor, AdrStatus, FailFastSubtype, RejectionCode
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
@@ -630,6 +631,7 @@ def handle_issue_create(
     description: str = "",
     actor: Any,
     session_id: Any = None,
+    target_release: str | None = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
     parsed_actor, err = _parse_actor(ctx, actor)
@@ -646,6 +648,7 @@ def handle_issue_create(
                 description=description,
                 reporter_actor=parsed_actor.value,
                 reporter_session_id=str(session_id) if session_id else None,
+                target_release=target_release,
             )
             issue_payload = issue_to_dict(issue)
     except RuntimeError as exc:
@@ -654,6 +657,8 @@ def handle_issue_create(
         raise
     except OperationalError as exc:
         return _issues_unavailable_error(exc)
+    except ReleaseNotFoundError as exc:
+        return issues_error_response(str(exc), code="release_not_found")
     except IssuesError as exc:
         return _issues_domain_error(exc)
     return issue_mutation_response(
@@ -669,6 +674,8 @@ def handle_issue_list(
     *,
     type: str | None = None,
     status: str | None = None,
+    target_release: str | None = None,
+    fixed_in_release: str | None = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
     revision, dirty, dirty_reason = _plan_snapshot(ctx)
@@ -676,7 +683,12 @@ def handle_issue_list(
     try:
         with uow_scope() as session:
             service = IssuesService(session)
-            issues = service.list(type_code=type, status=filter_status)
+            issues = service.list(
+                type_code=type,
+                status=filter_status,
+                target_release=target_release,
+                fixed_in_release=fixed_in_release,
+            )
             issue_payloads = [issue_to_dict(item) for item in issues]
     except RuntimeError as exc:
         if "DATABASE_URL" in str(exc):
@@ -686,6 +698,8 @@ def handle_issue_list(
         return _issues_unavailable_error(exc)
     except (InvalidIssueTypeError, ValueError) as exc:
         return issues_error_response(str(exc), code="invalid_issue_type")
+    except ReleaseNotFoundError as exc:
+        return issues_error_response(str(exc), code="release_not_found")
     except IssuesError as exc:
         return _issues_domain_error(exc)
     return issue_list_response(
@@ -767,6 +781,7 @@ def handle_issue_complete(
     *,
     actor: Any,
     issue_id: str,
+    fixed_in_release: str | None = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
     parsed_actor, err = _parse_actor(ctx, actor)
@@ -783,7 +798,7 @@ def handle_issue_complete(
     try:
         with uow_scope() as session:
             service = IssuesService(session)
-            issue = service.complete(parsed_uuid)
+            issue = service.complete(parsed_uuid, fixed_in_release=fixed_in_release)
             issue_payload = issue_to_dict(issue)
     except RuntimeError as exc:
         if "DATABASE_URL" in str(exc):
@@ -791,6 +806,8 @@ def handle_issue_complete(
         raise
     except OperationalError as exc:
         return _issues_unavailable_error(exc)
+    except ReleaseNotFoundError as exc:
+        return issues_error_response(str(exc), code="release_not_found")
     except IssuesError as exc:
         return _issues_domain_error(exc)
     return issue_mutation_response(

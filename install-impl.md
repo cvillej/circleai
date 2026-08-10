@@ -26,6 +26,8 @@ When install behavior conflicts with SDLC or agent docs, **cite the normative do
 
 **Relationship to sync-impl:** Agent-apply cutover (sync-impl S04–S12) is complete. Cursor apply-reminder hooks and MCP `instructions` match the on-wire `file_bundle` protocol. This board tracks install UX maturity (I01–I09); it does not re-own sync chunks.
 
+**Relationship to release-impl:** Product versioning and `circleai release cut` are tracked in [release-impl.md](release-impl.md). Install I01 plugin layout consumes lockstep semver stamps from that workflow.
+
 ---
 
 ## Executive summary

@@ -9,6 +9,7 @@ from typing import Any
 import typer
 
 from circleai.cli.display import print_envelope, print_issue_list, print_issue_result
+from circleai.cli.release import release_app
 from circleai.transition_api.context import TransitionContext, create_context
 from circleai.workspace.apply import apply_dict_file_bundle
 from circleai.transition_api.handlers import (
@@ -34,6 +35,7 @@ issue_app = typer.Typer(help="Issue lifecycle (Postgres; orthogonal to RepoPlan)
 hooks_app = typer.Typer(help="Git hook installation for host enforcement.")
 app.add_typer(issue_app, name="issue")
 app.add_typer(hooks_app, name="hooks")
+app.add_typer(release_app, name="release")
 
 
 def _repo_option() -> Path | None:
@@ -152,11 +154,19 @@ def fix_tree_cmd(
 def issue_list_cmd(
     type: str | None = typer.Option(None, "--type", help="Filter: bug, change, or feature."),
     status: str | None = typer.Option(None, help="Filter: requested, accepted, or completed."),
+    target_release: str | None = typer.Option(None, help="Filter by target release version."),
+    fixed_in_release: str | None = typer.Option(None, help="Filter by fixed-in release version."),
     repo: Path | None = _repo_option(),
 ) -> None:
     """List tracked issues."""
     ctx = create_context(repo)
-    result = handle_issue_list(ctx, type=type, status=status)
+    result = handle_issue_list(
+        ctx,
+        type=type,
+        status=status,
+        target_release=target_release,
+        fixed_in_release=fixed_in_release,
+    )
     if result.get("ok") is True:
         print_issue_list(result.get("issues", []))
     else:
@@ -181,6 +191,7 @@ def issue_create_cmd(
     type: str = typer.Option(..., "--type", help="bug, change, or feature."),
     title: str = typer.Option(..., help="Issue title."),
     description: str = typer.Option("", help="Issue description."),
+    target_release: str | None = typer.Option(None, help="Planned target release version."),
     repo: Path | None = _repo_option(),
 ) -> None:
     """Create an issue (human reporter)."""
@@ -191,6 +202,7 @@ def issue_create_cmd(
         title=title,
         description=description,
         actor=HUMAN_ACTOR,
+        target_release=target_release,
     )
     print_issue_result(result)
     _exit_on_failure(result)
@@ -211,11 +223,17 @@ def issue_accept_cmd(
 @issue_app.command("complete")
 def issue_complete_cmd(
     issue_id: str = typer.Argument(..., help="Issue UUID."),
+    fixed_in_release: str | None = typer.Option(None, help="Release version that fixed the issue."),
     repo: Path | None = _repo_option(),
 ) -> None:
     """Complete an accepted issue (human-only)."""
     ctx = create_context(repo)
-    result = handle_issue_complete(ctx, actor=HUMAN_ACTOR, issue_id=issue_id)
+    result = handle_issue_complete(
+        ctx,
+        actor=HUMAN_ACTOR,
+        issue_id=issue_id,
+        fixed_in_release=fixed_in_release,
+    )
     print_issue_result(result)
     _exit_on_failure(result)
 

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from circleai.betting.eligibility import head_eligible_shaped_pitch_id
+from circleai import __version__
 from circleai.betting.sync import active_pitch_id
 from circleai.consent.guards import blocking_approval_ids, has_blocking_approval
 from circleai.dispatch.guards import open_slices_in_backlog
@@ -151,6 +153,12 @@ def _build_warnings(
     shas = adapter.unpushed_commit_shas()
     if shas:
         warnings.append(f"unpushed_commits: {len(shas)} local commit(s) not on upstream")
+    expected = os.environ.get("CIRCLEAI_EXPECTED_VERSION")
+    if expected and expected != __version__:
+        warnings.append(
+            f"version_mismatch: runtime={__version__} expected={expected} "
+            "(update CIRCLEAI_INSTALL or reinstall Cursor plugin)"
+        )
     return warnings
 
 
@@ -168,6 +176,7 @@ def _build_pack(bundle: RepoPlanBundle) -> dict[str, Any]:
     pack: dict[str, Any] = {
         "pitch_queue": list(plan.pitch_queue),
         "backlog_order": list(plan.backlog_order),
+        "product_version": __version__,
     }
 
     active = active_pitch_id(plan)

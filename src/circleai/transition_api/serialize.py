@@ -111,6 +111,10 @@ def issue_to_dict(issue: Issue) -> dict[str, Any]:
         payload["reporter_actor"] = issue.reporter_actor
     if issue.reporter_session_id is not None:
         payload["reporter_session_id"] = issue.reporter_session_id
+    if issue.target_release is not None:
+        payload["target_release"] = issue.target_release.version
+    if issue.fixed_in_release is not None:
+        payload["fixed_in_release"] = issue.fixed_in_release.version
     return payload
 
 

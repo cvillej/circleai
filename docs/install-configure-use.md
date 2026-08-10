@@ -389,9 +389,50 @@ Tracked in [test-impl.md](../test-impl.md) (T00–T09):
 
 ---
 
+## Product releases
+
+CircleAI uses **one lockstep product semver** across the Python package, MCP `serverInfo.version`, and the Cursor plugin at `plugins/circleai/`. The canonical version lives in `src/circleai/_version.py`.
+
+**Terminology:** a **product cut/ship** is not the SDLC **session release** (`fail_fast_release`).
+
+### Check stamps
+
+```bash
+uv run circleai release status
+uv run circleai release check   # CI-friendly; exits non-zero on drift
+```
+
+### Cut a release
+
+```bash
+# Preview next patch version
+uv run circleai release cut --bump patch --dry-run
+
+# Rewrite stamps, sync plugin pack, then commit + tag when ready
+uv run circleai release cut --bump minor --commit --tag
+```
+
+Cut updates: `_version.py`, `plugins/circleai/.cursor-plugin/plugin.json`, `.cursor-plugin/marketplace.json`, plugin `mcp.json` (`CIRCLEAI_EXPECTED_VERSION`), and `CHANGELOG.md`. When Postgres is available and you pass `--tag`, the cut is recorded in `circleai.release`.
+
+### Issues and releases
+
+Issues can reference planned or shipped releases:
+
+```bash
+uv run circleai release plan 0.2.0
+uv run circleai issue create --type bug --title "..." --target-release 0.2.0
+uv run circleai issue complete <id> --fixed-in-release 0.2.0
+uv run circleai issue list --target-release 0.2.0
+```
+
+See [release-impl.md](../release-impl.md) for the full contract and [install-impl.md](../install-impl.md) for Cursor plugin distribution.
+
+---
+
 ## Further reading
 
-- [test-impl.md](../test-impl.md) — phased test implementation work board
+- [release-impl.md](../release-impl.md) — unified versioning and release cut
+- [install-impl.md](../install-impl.md) — Cursor plugin distribution work board
 - [agent-circleai.md](agent-circleai.md) — agent MUST/MUST NOT rules
 - [circleai-sdlc.md](circleai-sdlc.md) — state machines and WorkOrder priority
 - [design/infra.md](design/infra.md) — stack, env vars, developer loop

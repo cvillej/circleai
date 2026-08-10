@@ -10,6 +10,10 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from circleai.release.stamps import read_version, write_expected_runtime_version
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CURSOR_ROOT = REPO_ROOT / ".cursor"
 PLUGIN_ROOT = REPO_ROOT / "plugins" / "circleai"
@@ -119,6 +123,10 @@ def _sync_hooks_json() -> None:
     )
 
 
+def _sync_expected_runtime_version() -> None:
+    write_expected_runtime_version(read_version(REPO_ROOT), REPO_ROOT)
+
+
 def _verify_static_manifests() -> None:
     for rel in (
         ".cursor-plugin/plugin.json",
@@ -137,6 +145,7 @@ def main() -> int:
     _sync_skills()
     _sync_hook_scripts()
     _sync_hooks_json()
+    _sync_expected_runtime_version()
     _verify_static_manifests()
 
     print(f"Synced Cursor pack -> {PLUGIN_ROOT}")

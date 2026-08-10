@@ -44,5 +44,21 @@ class Issue(Base):
     )
     reporter_actor: Mapped[str | None] = mapped_column(String(16), nullable=True)
     reporter_session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    target_release_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(f"{SCHEMA}.release.id"),
+        nullable=True,
+    )
+    fixed_in_release_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(f"{SCHEMA}.release.id"),
+        nullable=True,
+    )
 
     issue_type: Mapped[IssueType] = relationship(back_populates="issues")
+    target_release: Mapped["Release | None"] = relationship(
+        "Release",
+        foreign_keys=[target_release_id],
+    )
+    fixed_in_release: Mapped["Release | None"] = relationship(
+        "Release",
+        foreign_keys=[fixed_in_release_id],
+    )

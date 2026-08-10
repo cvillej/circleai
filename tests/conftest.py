@@ -115,7 +115,7 @@ def db_session(migrated_database: str) -> Generator[Session, None, None]:
         text(
             "TRUNCATE circleai.pending_apply, circleai.working_document, "
             "circleai.working_plan, circleai.working_manifest, "
-            "circleai.repo_workspace, circleai.issue CASCADE"
+            "circleai.repo_workspace, circleai.issue, circleai.release CASCADE"
         )
     )
     session.commit()

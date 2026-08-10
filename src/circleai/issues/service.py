@@ -14,6 +14,8 @@ from circleai.issues.exceptions import (
 )
 from circleai.issues.models import Issue, IssueType
 from circleai.issues.status import IssueStatus, derived_status
+from circleai.releases.exceptions import ReleaseNotFoundError
+from circleai.releases.service import ReleaseService
 
 VALID_ISSUE_TYPES = frozenset({"bug", "change", "feature"})
 VALID_REPORTER_ACTORS = frozenset({"agent", "human"})
@@ -24,6 +26,7 @@ class IssuesService:
 
     def __init__(self, session: Session) -> None:
         self._session = session
+        self._releases = ReleaseService(session)
 
     @staticmethod
     def derived_status(issue: Issue) -> IssueStatus:
@@ -38,10 +41,15 @@ class IssuesService:
         reporter_actor: str | None = None,
         reporter_session_id: str | None = None,
         requested_at: datetime | None = None,
+        target_release: str | None = None,
     ) -> Issue:
         self._validate_type_code(type_code)
         if reporter_actor is not None:
             self._validate_reporter_actor(reporter_actor)
+
+        target_release_id = None
+        if target_release is not None:
+            target_release_id = self._resolve_or_plan_release_id(target_release)
 
         issue = Issue(
             id=uuid4(),
@@ -51,6 +59,7 @@ class IssuesService:
             requested_at=requested_at or datetime.now(tz=UTC),
             reporter_actor=reporter_actor,
             reporter_session_id=reporter_session_id,
+            target_release_id=target_release_id,
         )
         self._session.add(issue)
         self._session.flush()
@@ -67,6 +76,8 @@ class IssuesService:
         *,
         type_code: str | None = None,
         status: IssueStatus | None = None,
+        target_release: str | None = None,
+        fixed_in_release: str | None = None,
     ) -> list[Issue]:
         stmt = select(Issue).order_by(Issue.requested_at.desc(), Issue.id)
         if type_code is not None:
@@ -74,6 +85,12 @@ class IssuesService:
             stmt = stmt.where(Issue.type_code == type_code)
         if status is not None:
             stmt = stmt.where(self._status_predicate(status))
+        if target_release is not None:
+            release = self._releases.resolve_version(target_release)
+            stmt = stmt.where(Issue.target_release_id == release.id)
+        if fixed_in_release is not None:
+            release = self._releases.resolve_version(fixed_in_release)
+            stmt = stmt.where(Issue.fixed_in_release_id == release.id)
 
         return list(self._session.scalars(stmt))
 
@@ -92,7 +109,13 @@ class IssuesService:
         self._session.flush()
         return issue
 
-    def complete(self, issue_id: UUID, *, completed_at: datetime | None = None) -> Issue:
+    def complete(
+        self,
+        issue_id: UUID,
+        *,
+        completed_at: datetime | None = None,
+        fixed_in_release: str | None = None,
+    ) -> Issue:
         issue = self.get(issue_id)
         if derived_status(issue) is not IssueStatus.ACCEPTED:
             raise InvalidTransitionError(
@@ -105,9 +128,18 @@ class IssuesService:
                 "completed_at must be greater than or equal to accepted_at."
             )
 
+        if fixed_in_release is not None:
+            issue.fixed_in_release_id = self._resolve_or_plan_release_id(fixed_in_release)
+
         issue.completed_at = next_completed_at
         self._session.flush()
         return issue
+
+    def _resolve_or_plan_release_id(self, version: str) -> UUID:
+        try:
+            return self._releases.resolve_version(version).id
+        except ReleaseNotFoundError:
+            return self._releases.plan(version=version).id
 
     def _validate_type_code(self, type_code: str) -> None:
         if type_code not in VALID_ISSUE_TYPES:

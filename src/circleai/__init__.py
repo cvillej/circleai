@@ -1,3 +1,5 @@
 """CircleAI control plane — git-native RepoPlan SOR with MCP and human CLI."""
 
-__version__ = "0.1.0"
+from circleai._version import __version__
+
+__all__ = ["__version__"]

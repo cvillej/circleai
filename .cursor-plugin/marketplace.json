@@ -4,7 +4,8 @@
     "name": "CircleAI"
   },
   "metadata": {
-    "description": "CircleAI Cursor plugins for RepoPlan MCP onboarding."
+    "description": "CircleAI Cursor plugins for RepoPlan MCP onboarding.",
+    "version": "0.1.0"
   },
   "plugins": [
     {
