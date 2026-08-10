@@ -200,7 +200,7 @@ Clients must treat `ok:false` as the normal SDLC rejection channel and `isError`
 | `CIRCLEAI_LOG_TO_STDERR` | `true` | Mirror structured logs to stderr (stdio-safe) |
 | `CIRCLEAI_LOG_MCP_PAYLOAD` | `false` | When true + DEBUG, log redacted arg summaries |
 | `CIRCLEAI_OTEL_ENABLED` | `true` (dev docs) | Install TracerProvider + exporter |
-| `CIRCLEAI_OTEL_ENDPOINT` | `http://localhost:<alloy-otlp>` | OTLP HTTP/gRPC endpoint (document exact port in L04) |
+| `CIRCLEAI_OTEL_ENDPOINT` | `http://localhost:4318` | OTLP HTTP endpoint (Alloy receiver; gRPC on 4317) |
 
 ---
 
@@ -353,7 +353,7 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 
 ### L04 — Compose observability stack (Loki + Tempo + Grafana + Alloy)
 
-- [ ] **L04 — Compose observability stack**
+- [x] **L04 — Compose observability stack**
 
 **Goal:** Local query UX for logs and (soon) traces while working out kinks.
 
@@ -379,6 +379,32 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 **Out of scope:** App TracerProvider (L05), dashboards beyond a minimal Explore setup
 
 **Unblocks:** L05
+
+#### L04 operator quick reference
+
+Bring up Postgres + observability stack from repo root:
+
+```bash
+docker compose --env-file .env -f docker/compose.yml up -d
+```
+
+| Service | Host port | Purpose |
+|---------|-----------|---------|
+| Grafana | `3000` | Explore UI (admin / admin) |
+| Loki | `3100` | Log query API |
+| Alloy OTLP HTTP | `4318` | `CIRCLEAI_OTEL_ENDPOINT` (L05 spans) |
+| Alloy OTLP gRPC | `4317` | Alternative OTLP transport |
+| Alloy UI | `12345` | Alloy health / config UI |
+
+Configs live under [`docker/observability/`](docker/observability/). Alloy bind-mounts repo [`logs/`](logs/) read-only and tails `*.jsonl` (including rotated `circleai.jsonl.*` files).
+
+Example LogQL (Grafana Explore → Loki):
+
+```logql
+{job="circleai"} | json | event="l04_obs_stack_verify"
+```
+
+Tempo is ready to receive OTLP from Alloy but will show no traces until **L05** wires the app TracerProvider.
 
 ---
 
@@ -700,7 +726,7 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 | L01 | Settings + `.env.example` + `logs/` hygiene | **Done** |
 | L02 | Logging bootstrap module | **Done** |
 | L03 | Wire MCP/CLI entrypoints | **Done** |
-| L04 | Compose Loki + Tempo + Grafana + Alloy | Pending |
+| L04 | Compose Loki + Tempo + Grafana + Alloy | **Done** |
 | L05 | OTel TracerProvider + log correlation | Pending |
 | L06 | `request_id` contextvars | Pending |
 | L07 | Handler instrumentation (selective logs) | Pending |

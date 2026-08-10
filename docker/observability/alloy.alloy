@@ -1,0 +1,52 @@
+// CircleAI local observability: scrape host JSONL logs → Loki; OTLP → Tempo.
+
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+local.file_match "circleai_logs" {
+  path_targets = [{
+    __path__       = "/var/log/circleai/*.jsonl",
+    job            = "circleai",
+    service_name   = "circleai-mcp",
+  }]
+}
+
+loki.source.file "circleai" {
+  targets    = local.file_match.circleai_logs.targets
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  output {
+    traces = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+    tls {
+      insecure = true
+    }
+  }
+}
