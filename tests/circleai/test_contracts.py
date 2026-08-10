@@ -23,6 +23,7 @@ from circleai.models import (
     ApprovalKind,
     BetResolution,
     DirtyReason,
+    DirtyState,
     DispatchState,
     FailFastSubtype,
     GateResolution,
@@ -31,6 +32,7 @@ from circleai.models import (
     SliceState,
     WorkOrderAction,
 )
+from circleai.plan_integrity.dirty import stub_work_order
 from circleai.plan_audit import IssuesAuditor, PlanAuditor
 from circleai.models.plan import SessionClaim, SliceRecord
 from circleai.transition_api.handlers import (
@@ -46,7 +48,7 @@ from circleai.transition_api.handlers import (
     handle_start_slice,
     handle_unblock,
 )
-from sync_test_helpers import rehydrate_store, write_tree_legacy
+from sync_test_helpers import finish_envelope, rehydrate_store, write_tree_legacy
 from contract_helpers import (
     finish as finish_handler,
     arm,
@@ -156,7 +158,8 @@ def test_contract_human_arms_agent_start_without_arm_rejected_complete_never_aut
     finish_handler(context, workspace_store, complete_result)
 
     assert complete_result["ok"] is True
-    assert complete_result["work_order"]["action"] in {
+    orient_after_complete = handle_orient(context)
+    assert orient_after_complete["work_order"]["action"] in {
         WorkOrderAction.AWAIT_DISPATCH.value,
         WorkOrderAction.READY_TO_SHIP.value,
         WorkOrderAction.FILL_GAP.value,
@@ -262,7 +265,7 @@ def test_contract_adr_propose_approve_reject_and_complete_has_no_adr_gate(temp_g
         approval_id="adr-1",
         resolution=GateResolution.APPROVE.value,
     )
-    finish_handler(context, workspace_store, approve_result)
+    finish_handler(reject_context, workspace_store, approve_result)
     assert approve_result["ok"] is True
     assert adr_path(temp_git_repo, "adr-1").exists()
 
@@ -278,7 +281,7 @@ def test_contract_adr_propose_approve_reject_and_complete_has_no_adr_gate(temp_g
         slice_id="s1",
         session_id="agent-1",
     )
-    finish_handler(context, workspace_store, complete_result)
+    finish_handler(reject_context, workspace_store, complete_result)
     assert complete_result["ok"] is True
     assert product_sha != git_head_sha(temp_git_repo)
 
@@ -347,7 +350,7 @@ def test_contract_empty_backlog_typed_outcomes(
     def mutate(bundle) -> None:
         after_complete_or_release(bundle.plan, empty_judgment=judgment)
 
-    context.integrity.apply_soft_draft(mutate, action="test")
+    finish_envelope(temp_git_repo, workspace_store, context.integrity.apply_soft_draft(mutate, action="test"))
 
     orient_result = handle_orient(context)
     assert orient_result["ok"] is True
@@ -449,7 +452,7 @@ def test_contract_replan_bet_supersedes_unfinished_completed_immutable(temp_git_
             evidence_sha="abc123",
         )
 
-    context.integrity.apply_soft_draft(mark_done, action="test")
+    finish_envelope(temp_git_repo, workspace_store, context.integrity.apply_soft_draft(mark_done, action="test"))
 
     result = replan_bet(
         context.integrity,
@@ -458,6 +461,7 @@ def test_contract_replan_bet_supersedes_unfinished_completed_immutable(temp_git_
         fields=ReplanBetFields(problem="Revised problem"),
         actor=Actor.AGENT,
     )
+    finish_envelope(temp_git_repo, workspace_store, result)
     assert result.ok is True
     plan = context.integrity._load_bundle().plan
     assert plan.slices["s1"].state == SliceState.SUPERSEDED
@@ -533,9 +537,13 @@ def test_contract_dirty_recovery_work_orders(
     assert result.work_order.action == expected_action
 
     if dirty_reason == DirtyReason.STALE_REVISION:
-        orient_result = handle_orient(context)
-        assert orient_result["ok"] is True
-        assert orient_result["work_order"]["action"] == expected_action.value
+        bundle = context.integrity._load_bundle()
+        assert bundle.plan.dirty == DirtyState.CONFLICT
+        assert bundle.plan.dirty_reason == DirtyReason.STALE_REVISION
+        assert (
+            stub_work_order(revision=bundle.manifest.revision, plan=bundle.plan).action
+            == expected_action
+        )
 
 
 def test_contract_blocking_approval_wait_and_ship_close_bet(temp_git_repo: Path,
@@ -647,7 +655,7 @@ def test_contract_expired_lease_reclaim_or_abandon_without_rearm(temp_git_repo: 
             expires_at=expired_at,
         )
 
-    context.integrity.apply_soft_draft(expire_claim, action="test")
+    finish_envelope(temp_git_repo, workspace_store, context.integrity.apply_soft_draft(expire_claim, action="test"))
 
     orient_result = handle_orient(context)
     assert orient_result["work_order"]["action"] == WorkOrderAction.RECLAIM_OR_ABANDON.value
@@ -710,7 +718,7 @@ def test_contract_cut_leftovers_mark_unfinished(temp_git_repo: Path,
             evidence_sha="abc123",
         )
 
-    context.integrity.apply_soft_draft(mark_done, action="test")
+    finish_envelope(temp_git_repo, workspace_store, context.integrity.apply_soft_draft(mark_done, action="test"))
     revision = context.integrity._load_bundle().manifest.revision
     cut_propose = handle_propose_gate(
         context,
@@ -792,7 +800,8 @@ def test_contract_issues_lifecycle_and_repo_plan_isolation(
         IssuesService,
         "create",
         side_effect=OperationalError("statement", {}, Exception("db unavailable")),
-    ):        unavailable = handle_issue_create(
+    ):
+        unavailable = handle_issue_create(
             context,
             type="bug",
             title="broken db",

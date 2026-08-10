@@ -5,7 +5,11 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
+from sqlalchemy.orm import Session
+
 from circleai.models import RejectionCode
+from circleai.workspace.store import WorkspaceStore
 
 from contract_helpers import seed_active_pitch, seed_backlog, seed_sor
 from journey_helpers.scripted_mcp_client import ScriptedMcpClient
@@ -37,8 +41,16 @@ EXPECTED_TOOLS = frozenset(
 )
 
 
-def test_list_tools_matches_catalog(temp_git_repo: Path) -> None:
-    seed_sor(temp_git_repo)
+@pytest.fixture
+def workspace_store(db_session: Session) -> WorkspaceStore:
+    return WorkspaceStore(db_session)
+
+
+def test_list_tools_matches_catalog(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    seed_sor(temp_git_repo, workspace_store)
 
     async def run() -> None:
         async with ScriptedMcpClient(temp_git_repo) as client:
@@ -50,8 +62,11 @@ def test_list_tools_matches_catalog(temp_git_repo: Path) -> None:
     asyncio.run(run())
 
 
-def test_orient_work_order_envelope(temp_git_repo: Path) -> None:
-    seed_sor(temp_git_repo)
+def test_orient_work_order_envelope(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    seed_sor(temp_git_repo, workspace_store)
 
     async def run() -> None:
         async with ScriptedMcpClient(temp_git_repo) as client:
@@ -63,10 +78,13 @@ def test_orient_work_order_envelope(temp_git_repo: Path) -> None:
     asyncio.run(run())
 
 
-def test_arm_dispatch_rejects_agent(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context)
+def test_arm_dispatch_rejects_agent(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store)
     revision = context.integrity._load_bundle().manifest.revision
 
     async def run() -> None:

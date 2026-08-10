@@ -5,7 +5,11 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
+from sqlalchemy.orm import Session
+
 from circleai.models import RejectionCode, WorkOrderAction
+from circleai.workspace.store import WorkspaceStore
 
 from contract_helpers import (
     full_pitch_fields,
@@ -13,11 +17,20 @@ from contract_helpers import (
     seed_backlog,
     seed_sor,
 )
+from journey_helpers.agent_apply import finish_mutator_result
 from journey_helpers.scripted_mcp_client import ScriptedMcpClient
 
 
-def test_golden_path_shape_and_propose_via_mcp(temp_git_repo: Path) -> None:
-    seed_sor(temp_git_repo)
+@pytest.fixture
+def workspace_store(db_session: Session) -> WorkspaceStore:
+    return WorkspaceStore(db_session)
+
+
+def test_golden_path_shape_and_propose_via_mcp(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    seed_sor(temp_git_repo, workspace_store)
 
     async def run() -> None:
         async with ScriptedMcpClient(temp_git_repo) as client:
@@ -33,11 +46,13 @@ def test_golden_path_shape_and_propose_via_mcp(temp_git_repo: Path) -> None:
                         fields=full_pitch_fields().model_dump(),
                     )
                 )
+                finish_mutator_result(temp_git_repo, workspace_store, upsert)
                 revision = upsert["revision"]
 
                 shaped = ScriptedMcpClient.assert_ok(
                     await client.pitch_mark_shaped(revision, "p1")
                 )
+                finish_mutator_result(temp_git_repo, workspace_store, shaped)
                 revision = shaped["revision"]
 
                 proposed = ScriptedMcpClient.assert_ok(
@@ -48,6 +63,7 @@ def test_golden_path_shape_and_propose_via_mcp(temp_git_repo: Path) -> None:
                         target_pitch_id="p1",
                     )
                 )
+                finish_mutator_result(temp_git_repo, workspace_store, proposed)
 
             final = ScriptedMcpClient.assert_ok(await client.orient())
             assert final["revision"] == proposed["revision"]
@@ -57,10 +73,13 @@ def test_golden_path_shape_and_propose_via_mcp(temp_git_repo: Path) -> None:
     asyncio.run(run())
 
 
-def test_arm_dispatch_rejects_agent_via_mcp(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context)
+def test_arm_dispatch_rejects_agent_via_mcp(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store)
     revision = context.integrity._load_bundle().manifest.revision
 
     async def run() -> None:

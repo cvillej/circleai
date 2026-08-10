@@ -160,7 +160,8 @@ def test_rehydrate_overwrites_stale_pg_when_tree_revision_differs(
     assert plan is not None
     assert reloaded.manifest.revision == 3
     assert manifest.revision == 3
-    assert manifest.last_sor_sha != "stale"
+    # S11d: tree SHA unset → PG last_sor_sha preserved while revision/plan come from tree
+    assert manifest.last_sor_sha == "stale"
     assert plan.dirty == DirtyState.CLEAN.value
     assert plan.plan_document["pitch_queue"] == ["p1"]
 

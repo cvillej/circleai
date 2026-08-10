@@ -957,7 +957,7 @@ flowchart LR
 
 ### S11f — Domain tests, contracts, full suite
 
-- [ ] **S11f — Domain contracts and suite**
+- [x] **S11f — Domain contracts and suite**
 
 **Goal:** Migrate remaining domain and C14 contract tests to PG + apply helpers; prove the cutover with the full suite.
 
