@@ -663,7 +663,7 @@ flowchart LR
 
 ### S10 — Journey and scenario tests (T1–T12)
 
-- [ ] **S10 — Scenario tests T1–T12**
+- [x] **S10 — Scenario tests T1–T12**
 
 **Goal:** Dedicated test module mapping every mandatory scenario to automated tests; all green with `CIRCLEAI_AGENT_APPLY=1`.
 

@@ -6,12 +6,16 @@ import asyncio
 import subprocess
 from pathlib import Path
 
+import pytest
+from sqlalchemy.orm import Session
+
 from circleai.execution import suggested_trailer
 from circleai.git_sor.adapter import GitSorAdapter
 from circleai.models.enums import DispatchState, PitchState, SliceState
 from circleai.plan_audit import EvidenceAuditor, PlanAuditor
 
 from contract_helpers import full_pitch_fields, git_head_sha, product_commit, seed_sor
+from journey_helpers.agent_apply import finish_mutator_result
 from journey_helpers.scripted_mcp_client import ScriptedMcpClient
 
 SLICE_IDS = ("s1", "s2", "s3")
@@ -33,11 +37,13 @@ async def _run_golden_path_ship(repo: Path) -> tuple[int, int]:
                     fields=full_pitch_fields().model_dump(),
                 )
             )
+            finish_mutator_result(repo, upsert)
             revision = upsert["revision"]
 
             shaped = ScriptedMcpClient.assert_ok(
                 await client.pitch_mark_shaped(revision, "p1")
             )
+            finish_mutator_result(repo, shaped)
             revision = shaped["revision"]
 
             backlog = ScriptedMcpClient.assert_ok(
@@ -47,6 +53,7 @@ async def _run_golden_path_ship(repo: Path) -> tuple[int, int]:
                     expected_revision=revision,
                 )
             )
+            finish_mutator_result(repo, backlog)
             revision = backlog["revision"]
 
             bet_proposed = ScriptedMcpClient.assert_ok(
@@ -57,12 +64,14 @@ async def _run_golden_path_ship(repo: Path) -> tuple[int, int]:
                     target_pitch_id="p1",
                 )
             )
+            finish_mutator_result(repo, bet_proposed)
             revision = bet_proposed["revision"]
 
         with client.as_human():
             bet_resolved = ScriptedMcpClient.assert_ok(
                 await client.resolve_gate(revision, "bet-1", "approve")
             )
+            finish_mutator_result(repo, bet_resolved)
             revision = bet_resolved["revision"]
 
         for slice_id in SLICE_IDS:
@@ -70,12 +79,14 @@ async def _run_golden_path_ship(repo: Path) -> tuple[int, int]:
                 armed = ScriptedMcpClient.assert_ok(
                     await client.arm_dispatch(revision, slice_id=slice_id)
                 )
+                finish_mutator_result(repo, armed)
                 revision = armed["revision"]
 
             with client.as_agent():
                 started = ScriptedMcpClient.assert_ok(
                     await client.start_slice(revision, slice_id)
                 )
+                finish_mutator_result(repo, started)
                 revision = started["revision"]
 
             product_commit(repo, slice_id)
@@ -84,6 +95,7 @@ async def _run_golden_path_ship(repo: Path) -> tuple[int, int]:
                 completed = ScriptedMcpClient.assert_ok(
                     await client.complete_slice(revision, slice_id)
                 )
+                finish_mutator_result(repo, completed)
                 revision = completed["revision"]
 
         with client.as_agent():
@@ -95,18 +107,25 @@ async def _run_golden_path_ship(repo: Path) -> tuple[int, int]:
                     target_pitch_id="p1",
                 )
             )
+            finish_mutator_result(repo, ship_proposed)
             revision = ship_proposed["revision"]
 
         with client.as_human():
             ship_resolved = ScriptedMcpClient.assert_ok(
                 await client.resolve_gate(revision, "ship-1", "approve")
             )
+            finish_mutator_result(repo, ship_resolved)
             end_revision = ship_resolved["revision"]
 
     return start_revision, end_revision
 
 
-def test_journey_golden_path_ship(temp_git_repo: Path) -> None:
+def test_journey_golden_path_ship(
+    temp_git_repo: Path,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
     start_revision, end_revision = asyncio.run(_run_golden_path_ship(temp_git_repo))
 
     assert end_revision > start_revision
@@ -122,7 +141,12 @@ def test_journey_golden_path_ship(temp_git_repo: Path) -> None:
     EvidenceAuditor(temp_git_repo, bundle.plan, bundle.manifest).assert_clean()
 
 
-def test_journey_wrong_trailer_fails_evidence_audit(temp_git_repo: Path) -> None:
+def test_journey_wrong_trailer_fails_evidence_audit(
+    temp_git_repo: Path,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
     asyncio.run(_run_golden_path_ship(temp_git_repo))
     bundle = GitSorAdapter(temp_git_repo).load()
 
