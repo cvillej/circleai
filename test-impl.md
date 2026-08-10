@@ -390,7 +390,7 @@ Scenario (`ScriptedMcpClient` + real git commits):
 
 ### T09 — IssuesAuditor (Postgres)
 
-- [ ] **T09 — IssuesAuditor (Postgres)**
+- [x] **T09 — IssuesAuditor (Postgres)**
 
 **Goal:** End-state audit for supporting issues store when journeys file issues.
 
@@ -458,4 +458,4 @@ Test investment v1 is done when **T00–T09** are checked off and:
 - [x] T06 — Journey: golden path (ship)
 - [x] T07 — Journey: pivot path
 - [x] T08 — Journey: multi-pitch lifecycle
-- [ ] T09 — IssuesAuditor (Postgres)
+- [x] T09 — IssuesAuditor (Postgres)

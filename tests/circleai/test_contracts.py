@@ -27,7 +27,7 @@ from circleai.models import (
     SliceState,
     WorkOrderAction,
 )
-from circleai.plan_audit import PlanAuditor
+from circleai.plan_audit import IssuesAuditor, PlanAuditor
 from circleai.models.plan import SessionClaim, SliceRecord
 from circleai.transition_api.handlers import (
     handle_arm_dispatch,
@@ -680,6 +680,9 @@ def test_contract_issues_lifecycle_and_repo_plan_isolation(
     issue_type: str,
 ) -> None:
     context = seed_sor(temp_git_repo)
+    bundle_before = GitSorAdapter(temp_git_repo).load()
+    revision_before = bundle_before.manifest.revision
+    plan_snapshot_before = bundle_before.plan.model_dump()
 
     create_result = handle_issue_create(
         context,
@@ -704,6 +707,13 @@ def test_contract_issues_lifecycle_and_repo_plan_isolation(
     complete_result = handle_issue_complete(context, actor="human", issue_id=issue_id)
     assert complete_result["ok"] is True
     assert complete_result["issue"]["status"] == "completed"
+
+    db_session.expire_all()
+    IssuesAuditor(db_session).assert_clean()
+
+    bundle_after = GitSorAdapter(temp_git_repo).load()
+    assert bundle_after.manifest.revision == revision_before
+    assert bundle_after.plan.model_dump() == plan_snapshot_before
 
     invalid_type = handle_issue_create(
         context,
