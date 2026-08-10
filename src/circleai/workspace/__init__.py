@@ -1,5 +1,11 @@
 """Postgres working store and sync helpers (S01+)."""
 
+from circleai.workspace.apply import (
+    ApplyError,
+    apply_dict_file_bundle,
+    apply_envelope_file_bundle,
+    apply_file_bundle,
+)
 from circleai.workspace.bundle import build_apply_envelope_fields, render_file_bundle
 from circleai.workspace.checksums import (
     VerifyMismatch,
@@ -24,6 +30,10 @@ from circleai.workspace.verify import (
 )
 
 __all__ = [
+    "ApplyError",
+    "apply_dict_file_bundle",
+    "apply_envelope_file_bundle",
+    "apply_file_bundle",
     "PendingApply",
     "RepoWorkspace",
     "VerifyMismatch",

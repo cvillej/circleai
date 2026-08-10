@@ -9,7 +9,8 @@ from typing import Any
 import typer
 
 from circleai.cli.display import print_envelope, print_issue_list, print_issue_result
-from circleai.transition_api.context import create_context
+from circleai.transition_api.context import TransitionContext, create_context
+from circleai.workspace.apply import apply_dict_file_bundle
 from circleai.transition_api.handlers import (
     handle_arm_dispatch,
     handle_fix_tree,
@@ -39,6 +40,28 @@ def _repo_option() -> Path | None:
     return typer.Option(None, "--repo", help="Git repo root (default: cwd / CIRCLEAI_REPO_ROOT).")
 
 
+def _apply_bundle_option() -> bool:
+    return typer.Option(
+        True,
+        "--apply-bundle/--no-apply-bundle",
+        help="Write returned file_bundle to the repo working tree (host helper).",
+    )
+
+
+def _maybe_apply_bundle(
+    ctx: TransitionContext,
+    result: dict[str, Any],
+    *,
+    apply_bundle: bool,
+) -> None:
+    if not apply_bundle or result.get("ok") is not True:
+        return
+    if not result.get("file_bundle"):
+        return
+    written = apply_dict_file_bundle(ctx.adapter.root, result)
+    typer.echo(f"Applied {len(written)} file(s) from file_bundle to {ctx.adapter.root}")
+
+
 def _exit_on_failure(result: dict[str, Any]) -> None:
     if result.get("ok") is not True:
         raise typer.Exit(code=1)
@@ -65,6 +88,7 @@ def arm_dispatch_cmd(
     expected_revision: int = typer.Option(..., help="Expected RepoPlan revision."),
     slice_id: str | None = typer.Option(None, help="Slice to arm (default: head open slice)."),
     cancel: bool = typer.Option(False, help="Cancel an armed dispatch."),
+    apply_bundle: bool = _apply_bundle_option(),
     repo: Path | None = _repo_option(),
 ) -> None:
     """Arm or cancel dispatch (human-only)."""
@@ -78,6 +102,7 @@ def arm_dispatch_cmd(
     )
     print_envelope(result)
     _exit_on_failure(result)
+    _maybe_apply_bundle(ctx, result, apply_bundle=apply_bundle)
 
 
 @app.command("resolve-gate")
@@ -85,6 +110,7 @@ def resolve_gate_cmd(
     expected_revision: int = typer.Option(..., help="Expected RepoPlan revision."),
     approval_id: str = typer.Option(..., help="Pending approval id."),
     resolution: str = typer.Option(..., help="Resolution (e.g. approve, pass, reject)."),
+    apply_bundle: bool = _apply_bundle_option(),
     repo: Path | None = _repo_option(),
 ) -> None:
     """Resolve a pending approval gate (human-only)."""
@@ -98,6 +124,7 @@ def resolve_gate_cmd(
     )
     print_envelope(result)
     _exit_on_failure(result)
+    _maybe_apply_bundle(ctx, result, apply_bundle=apply_bundle)
 
 
 @app.command("fix-tree")

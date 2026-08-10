@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
 from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
@@ -167,3 +168,99 @@ def test_arm_dispatch_failure_exits_nonzero(temp_git_repo: Path) -> None:
     )
 
     assert result.exit_code != 0
+
+
+def test_resolve_gate_apply_bundle_via_cli(
+    temp_git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _seed_sor(temp_git_repo)
+    pitch_upsert(
+        ctx.integrity,
+        pitch_id="p1",
+        queue_position=0,
+        fields=_full_pitch_fields(),
+    )
+    pitch_mark_shaped(ctx.integrity, pitch_id="p1", expected_revision=1)
+    revision = ctx.integrity._load_bundle().manifest.revision
+    propose_gate(
+        ctx.integrity,
+        kind=ApprovalKind.BET,
+        expected_revision=revision,
+        actor=Actor.AGENT,
+        approval_id="bet-1",
+        target_pitch_id="p1",
+    )
+    revision = ctx.integrity._load_bundle().manifest.revision
+
+    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
+
+    result = runner.invoke(
+        app,
+        [
+            "resolve-gate",
+            "--repo",
+            str(temp_git_repo),
+            "--expected-revision",
+            str(revision),
+            "--approval-id",
+            "bet-1",
+            "--resolution",
+            "approve",
+            "--apply-bundle",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Applied" in result.stdout
+    assert "commit_reminder" in result.stdout.lower() or "git add .circleai" in result.stdout
+    plan_file = temp_git_repo / ".circleai" / "plan.json"
+    assert plan_file.is_file()
+    assert ctx.integrity._load_bundle().plan.dispatch.state == DispatchState.AWAIT_DISPATCH
+
+
+def test_resolve_gate_no_apply_bundle_skips_write(
+    temp_git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _seed_sor(temp_git_repo)
+    pitch_upsert(
+        ctx.integrity,
+        pitch_id="p1",
+        queue_position=0,
+        fields=_full_pitch_fields(),
+    )
+    pitch_mark_shaped(ctx.integrity, pitch_id="p1", expected_revision=1)
+    revision = ctx.integrity._load_bundle().manifest.revision
+    propose_gate(
+        ctx.integrity,
+        kind=ApprovalKind.BET,
+        expected_revision=revision,
+        actor=Actor.AGENT,
+        approval_id="bet-1",
+        target_pitch_id="p1",
+    )
+    revision = ctx.integrity._load_bundle().manifest.revision
+    before = (temp_git_repo / ".circleai" / "plan.json").read_text(encoding="utf-8")
+
+    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
+
+    result = runner.invoke(
+        app,
+        [
+            "resolve-gate",
+            "--repo",
+            str(temp_git_repo),
+            "--expected-revision",
+            str(revision),
+            "--approval-id",
+            "bet-1",
+            "--resolution",
+            "approve",
+            "--no-apply-bundle",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Applied" not in result.stdout
+    assert (temp_git_repo / ".circleai" / "plan.json").read_text(encoding="utf-8") == before

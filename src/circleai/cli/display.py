@@ -32,10 +32,33 @@ def print_work_order(work_order: dict[str, Any] | None) -> None:
         console.print(rationale)
 
 
+def print_apply_fields(result: dict[str, Any]) -> None:
+    """Print agent-apply sync fields when present on a success envelope."""
+    apply_mode = result.get("apply_mode")
+    if apply_mode is not None:
+        console.print(f"[dim]apply_mode={apply_mode}[/dim]")
+    if result.get("pending_apply"):
+        console.print("[yellow]pending_apply=true[/yellow]")
+    bundle_hash = result.get("bundle_hash")
+    if bundle_hash is not None:
+        short_hash = bundle_hash[:12] + "…" if len(bundle_hash) > 12 else bundle_hash
+        console.print(f"[dim]bundle_hash={short_hash}[/dim]")
+    file_bundle = result.get("file_bundle")
+    if file_bundle:
+        console.print(f"[dim]file_bundle={len(file_bundle)} file(s)[/dim]")
+    commit_reminder = result.get("commit_reminder")
+    if commit_reminder:
+        console.print(f"[yellow]{commit_reminder}[/yellow]")
+    suggested = result.get("suggested_commit_message")
+    if suggested:
+        console.print(f"[dim]suggested_commit_message={suggested}[/dim]")
+
+
 def print_envelope(result: dict[str, Any]) -> None:
     """Print a RepoPlan transition envelope (success or rejection)."""
     print_plan_state(result)
     if result.get("ok") is True:
+        print_apply_fields(result)
         print_work_order(result.get("work_order"))
         return
     code = result.get("code", "error")

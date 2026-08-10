@@ -637,7 +637,7 @@ flowchart LR
 
 ### S09 — MCP and CLI wiring + optional CLI auto-write helper
 
-- [ ] **S09 — MCP and CLI wiring**
+- [x] **S09 — MCP and CLI wiring**
 
 **Goal:** Full MCP JSON schema for new envelope fields; human CLI may auto-apply bundles locally as host helper.
 

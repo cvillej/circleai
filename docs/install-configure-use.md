@@ -106,15 +106,28 @@ If CircleAI is installed in a different checkout than the target repo, point `co
 | `CIRCLEAI_REPO_ROOT` | Override git toplevel when process cwd is not the target repo |
 | `CIRCLEAI_GIT_COMMITTER_NAME` / `CIRCLEAI_GIT_COMMITTER_EMAIL` | Identity for `circleai:` SOR commits (defaults: `CircleAI` / `circleai@local`) |
 | `CIRCLEAI_LEASE_TTL_SECONDS` | SessionClaim TTL (default 4h) |
-| `DATABASE_URL` | Postgres for issues tools only |
+| `DATABASE_URL` | Postgres for issues and the MCP working store (non-authoritative cache) |
+| `CIRCLEAI_AGENT_APPLY` | When `1`, mutators return `file_bundle` for host/agent apply instead of MCP tree writes (requires `DATABASE_URL`; dual-run until S11 cutover) |
 
 `actor` and `session_id` are **not** env vars — the host passes them on each MCP tool call.
 
-### 3. Trust-the-host identity
+### 3. Agent apply protocol
+
+When `CIRCLEAI_AGENT_APPLY=1`, durable and soft-draft mutators return a **`file_bundle`** in the MCP/CLI response: repo-relative paths under `.circleai/`, exact UTF-8 content, and per-file `sha256`. The calling host or agent must:
+
+1. **Write exact bytes** to the repo working tree (no hand-edits outside the bundle).
+2. **Commit SOR** when `commit_reminder` is present (durable transitions): `git add .circleai && git commit -m "<suggested_commit_message>"`.
+3. Call **`orient`** on the next MCP turn so verify-on-load clears `pending_apply`.
+
+Authoritative RepoPlan state remains in git under `.circleai/`. Postgres holds a working store only — it is not plan authority. See [agent-circleai.md](agent-circleai.md) for the full agent rules.
+
+**Human CLI host helper:** `resolve-gate` and `arm-dispatch` accept `--apply-bundle` (default **on**) to write returned files locally. Use `--no-apply-bundle` to print the envelope only. The CLI does not run SOR commits; follow `commit_reminder` manually when shown.
+
+### 4. Trust-the-host identity
 
 Mutating MCP tools require `actor` (`human` \| `agent`). Session tools (`start_slice`, `complete_slice`, `fail_fast`) also require `session_id`. The server validates presence and role; it does not invent identity. The host must not let agents spoof `actor=human`.
 
-### 4. Confirm tools appear
+### 5. Confirm tools appear
 
 After saving MCP config, restart or reload Cursor. You should see CircleAI tools including:
 
@@ -168,6 +181,7 @@ The human CLI injects `actor=human`:
 ```bash
 uv run circleai orient
 uv run circleai resolve-gate --expected-revision <n> --approval-id <id> --resolution approve
+uv run circleai resolve-gate --expected-revision <n> --approval-id <id> --resolution approve --no-apply-bundle
 uv run circleai arm-dispatch --expected-revision <n>
 uv run circleai issue accept <uuid>
 uv run circleai issue complete <uuid>
