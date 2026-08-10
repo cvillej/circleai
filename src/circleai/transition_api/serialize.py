@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from circleai.issues.models import Issue
+from circleai.issues.status import derived_status
 from circleai.knowledge.service import AdrSummary
 from circleai.models.adr_doc import AdrDocument
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
@@ -76,4 +78,80 @@ def adr_get_response(
         "dirty": dirty.value,
         "dirty_reason": dirty_reason.value if dirty_reason is not None else None,
         "adr": adr_document_to_dict(document) if document is not None else None,
+    }
+
+
+def issue_to_dict(issue: Issue) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "id": str(issue.id),
+        "type": issue.type_code,
+        "status": derived_status(issue).value,
+        "title": issue.title,
+        "description": issue.description,
+        "requested_at": issue.requested_at.isoformat(),
+        "accepted_at": issue.accepted_at.isoformat() if issue.accepted_at is not None else None,
+        "completed_at": issue.completed_at.isoformat() if issue.completed_at is not None else None,
+    }
+    if issue.reporter_actor is not None:
+        payload["reporter_actor"] = issue.reporter_actor
+    if issue.reporter_session_id is not None:
+        payload["reporter_session_id"] = issue.reporter_session_id
+    return payload
+
+
+def _issue_plan_fields(*, revision: int, dirty, dirty_reason) -> dict[str, Any]:
+    return {
+        "revision": revision,
+        "dirty": dirty.value,
+        "dirty_reason": dirty_reason.value if dirty_reason is not None else None,
+    }
+
+
+def issue_list_response(
+    *,
+    revision: int,
+    dirty,
+    dirty_reason,
+    issues: list[dict[str, Any]],
+) -> dict[str, Any]:
+    return {
+        "ok": True,
+        **_issue_plan_fields(revision=revision, dirty=dirty, dirty_reason=dirty_reason),
+        "issues": issues,
+    }
+
+
+def issue_get_response(
+    *,
+    revision: int,
+    dirty,
+    dirty_reason,
+    issue: dict[str, Any] | None,
+) -> dict[str, Any]:
+    return {
+        "ok": True,
+        **_issue_plan_fields(revision=revision, dirty=dirty, dirty_reason=dirty_reason),
+        "issue": issue,
+    }
+
+
+def issue_mutation_response(
+    *,
+    revision: int,
+    dirty,
+    dirty_reason,
+    issue: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "ok": True,
+        **_issue_plan_fields(revision=revision, dirty=dirty, dirty_reason=dirty_reason),
+        "issue": issue,
+    }
+
+
+def issues_error_response(message: str, *, code: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "code": code,
+        "message": message,
     }

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
+
+from sqlalchemy.exc import OperationalError
 
 from circleai.betting import PitchFields, patch_pitch, pitch_mark_shaped, pitch_reorder, pitch_upsert
 from circleai.consent import propose_gate, resolve_gate
@@ -17,6 +20,16 @@ from circleai.execution import (
     unblock,
 )
 from circleai.knowledge.service import adr_get, adr_list
+from circleai.issues.db import session_scope
+from circleai.issues.exceptions import (
+    InvalidIssueTypeError,
+    InvalidReporterActorError,
+    InvalidTransitionError,
+    IssueNotFoundError,
+    IssuesError,
+)
+from circleai.issues.service import IssuesService
+from circleai.issues.status import IssueStatus
 from circleai.models.approval import ApprovalDraft
 from circleai.models.enums import Actor, AdrStatus, FailFastSubtype, RejectionCode
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
@@ -26,6 +39,11 @@ from circleai.transition_api.serialize import (
     adr_get_response,
     adr_list_response,
     envelope_to_dict,
+    issue_get_response,
+    issue_list_response,
+    issue_mutation_response,
+    issue_to_dict,
+    issues_error_response,
 )
 
 _SESSION_REQUIRED_FAIL_FAST = frozenset(
@@ -511,6 +529,216 @@ def handle_adr_get(ctx: TransitionContext, *, adr_id: str, **_kwargs: Any) -> di
     )
 
 
+def _plan_snapshot(ctx: TransitionContext) -> tuple[int, Any, Any]:
+    bundle = ctx.integrity._load_bundle()
+    return bundle.manifest.revision, bundle.plan.dirty, bundle.plan.dirty_reason
+
+
+def _issues_domain_error(exc: IssuesError) -> dict[str, Any]:
+    if isinstance(exc, IssueNotFoundError):
+        return issues_error_response(str(exc), code="not_found")
+    if isinstance(exc, InvalidIssueTypeError):
+        return issues_error_response(str(exc), code="invalid_issue_type")
+    if isinstance(exc, InvalidReporterActorError):
+        return issues_error_response(str(exc), code="illegal_actor")
+    if isinstance(exc, InvalidTransitionError):
+        return issues_error_response(str(exc), code="invalid_transition")
+    return issues_error_response(str(exc), code="issues_error")
+
+
+def _issues_unavailable_error(exc: Exception) -> dict[str, Any]:
+    return issues_error_response(str(exc), code="issues_unavailable")
+
+
+def _parse_issue_id(raw: str) -> tuple[UUID | None, dict[str, Any] | None]:
+    try:
+        return UUID(raw), None
+    except ValueError:
+        return None, issues_error_response(
+            f"invalid issue_id: {raw!r}",
+            code="invalid_issue_id",
+        )
+
+
+def handle_issue_create(
+    ctx: TransitionContext,
+    *,
+    type: str,
+    title: str,
+    description: str = "",
+    actor: Any,
+    session_id: Any = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    assert parsed_actor is not None
+    revision, dirty, dirty_reason = _plan_snapshot(ctx)
+    try:
+        with session_scope() as session:
+            service = IssuesService(session)
+            issue = service.create(
+                type_code=type,
+                title=title,
+                description=description,
+                reporter_actor=parsed_actor.value,
+                reporter_session_id=str(session_id) if session_id else None,
+            )
+            issue_payload = issue_to_dict(issue)
+    except RuntimeError as exc:
+        if "DATABASE_URL" in str(exc):
+            return _issues_unavailable_error(exc)
+        raise
+    except OperationalError as exc:
+        return _issues_unavailable_error(exc)
+    except IssuesError as exc:
+        return _issues_domain_error(exc)
+    return issue_mutation_response(
+        revision=revision,
+        dirty=dirty,
+        dirty_reason=dirty_reason,
+        issue=issue_payload,
+    )
+
+
+def handle_issue_list(
+    ctx: TransitionContext,
+    *,
+    type: str | None = None,
+    status: str | None = None,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    revision, dirty, dirty_reason = _plan_snapshot(ctx)
+    filter_status = IssueStatus(status) if status is not None else None
+    try:
+        with session_scope() as session:
+            service = IssuesService(session)
+            issues = service.list(type_code=type, status=filter_status)
+            issue_payloads = [issue_to_dict(item) for item in issues]
+    except RuntimeError as exc:
+        if "DATABASE_URL" in str(exc):
+            return _issues_unavailable_error(exc)
+        raise
+    except OperationalError as exc:
+        return _issues_unavailable_error(exc)
+    except (InvalidIssueTypeError, ValueError) as exc:
+        return issues_error_response(str(exc), code="invalid_issue_type")
+    except IssuesError as exc:
+        return _issues_domain_error(exc)
+    return issue_list_response(
+        revision=revision,
+        dirty=dirty,
+        dirty_reason=dirty_reason,
+        issues=issue_payloads,
+    )
+
+
+def handle_issue_get(ctx: TransitionContext, *, issue_id: str, **_kwargs: Any) -> dict[str, Any]:
+    parsed_id, err = _parse_issue_id(issue_id)
+    if err is not None:
+        return err
+    assert parsed_id is not None
+    revision, dirty, dirty_reason = _plan_snapshot(ctx)
+    try:
+        with session_scope() as session:
+            service = IssuesService(session)
+            issue = service.get(parsed_id)
+            issue_payload = issue_to_dict(issue)
+    except RuntimeError as exc:
+        if "DATABASE_URL" in str(exc):
+            return _issues_unavailable_error(exc)
+        raise
+    except OperationalError as exc:
+        return _issues_unavailable_error(exc)
+    except IssuesError as exc:
+        return _issues_domain_error(exc)
+    return issue_get_response(
+        revision=revision,
+        dirty=dirty,
+        dirty_reason=dirty_reason,
+        issue=issue_payload,
+    )
+
+
+def handle_issue_accept(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    issue_id: str,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    assert parsed_actor is not None
+    if reject := _reject_human_only(ctx, parsed_actor, "issue_accept"):
+        return reject
+    parsed_uuid, id_err = _parse_issue_id(issue_id)
+    if id_err is not None:
+        return id_err
+    assert parsed_uuid is not None
+    revision, dirty, dirty_reason = _plan_snapshot(ctx)
+    try:
+        with session_scope() as session:
+            service = IssuesService(session)
+            issue = service.accept(parsed_uuid)
+            issue_payload = issue_to_dict(issue)
+    except RuntimeError as exc:
+        if "DATABASE_URL" in str(exc):
+            return _issues_unavailable_error(exc)
+        raise
+    except OperationalError as exc:
+        return _issues_unavailable_error(exc)
+    except IssuesError as exc:
+        return _issues_domain_error(exc)
+    return issue_mutation_response(
+        revision=revision,
+        dirty=dirty,
+        dirty_reason=dirty_reason,
+        issue=issue_payload,
+    )
+
+
+def handle_issue_complete(
+    ctx: TransitionContext,
+    *,
+    actor: Any,
+    issue_id: str,
+    **_kwargs: Any,
+) -> dict[str, Any]:
+    parsed_actor, err = _parse_actor(ctx, actor)
+    if err is not None:
+        return err
+    assert parsed_actor is not None
+    if reject := _reject_human_only(ctx, parsed_actor, "issue_complete"):
+        return reject
+    parsed_uuid, id_err = _parse_issue_id(issue_id)
+    if id_err is not None:
+        return id_err
+    assert parsed_uuid is not None
+    revision, dirty, dirty_reason = _plan_snapshot(ctx)
+    try:
+        with session_scope() as session:
+            service = IssuesService(session)
+            issue = service.complete(parsed_uuid)
+            issue_payload = issue_to_dict(issue)
+    except RuntimeError as exc:
+        if "DATABASE_URL" in str(exc):
+            return _issues_unavailable_error(exc)
+        raise
+    except OperationalError as exc:
+        return _issues_unavailable_error(exc)
+    except IssuesError as exc:
+        return _issues_domain_error(exc)
+    return issue_mutation_response(
+        revision=revision,
+        dirty=dirty,
+        dirty_reason=dirty_reason,
+        issue=issue_payload,
+    )
+
+
 HANDLERS: dict[str, Any] = {
     "orient": handle_orient,
     "arm_dispatch": handle_arm_dispatch,
@@ -528,6 +756,11 @@ HANDLERS: dict[str, Any] = {
     "fix_tree": handle_fix_tree,
     "adr_list": handle_adr_list,
     "adr_get": handle_adr_get,
+    "issue_create": handle_issue_create,
+    "issue_list": handle_issue_list,
+    "issue_get": handle_issue_get,
+    "issue_accept": handle_issue_accept,
+    "issue_complete": handle_issue_complete,
 }
 
 

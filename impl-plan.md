@@ -616,7 +616,7 @@ flowchart LR
 
 ### C11b — Issues MCP surface
 
-- [ ] **C11b — Issues MCP surface**
+- [x] **C11b — Issues MCP surface**
 
 **Goal:** Let agents (and humans) file and track issues through the MCP server against the Postgres issues schema.
 
@@ -823,7 +823,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C09 — Knowledge
 - [x] C10 — Orientation
 - [x] C11 — TransitionApi + stdio MCP
-- [ ] C11b — Issues MCP surface
+- [x] C11b — Issues MCP surface
 - [ ] C12 — Human CLI
 - [ ] C13 — Host enforcement
 - [ ] C14 — Contract tests

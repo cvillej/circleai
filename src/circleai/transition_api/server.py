@@ -16,6 +16,11 @@ from circleai.transition_api.handlers import (
     handle_complete_slice,
     handle_fail_fast,
     handle_fix_tree,
+    handle_issue_accept,
+    handle_issue_complete,
+    handle_issue_create,
+    handle_issue_get,
+    handle_issue_list,
     handle_orient,
     handle_patch_pitch,
     handle_pitch_mark_shaped,
@@ -50,7 +55,7 @@ def create_mcp_server() -> MCPServer:
         name="circleai",
         instructions=(
             "CircleAI RepoPlan control plane. Call orient before product work. "
-            "Human-only: arm_dispatch, resolve_gate, fix_tree."
+            "Human-only: arm_dispatch, resolve_gate, fix_tree, issue_accept, issue_complete."
         ),
     )
 
@@ -280,6 +285,42 @@ def create_mcp_server() -> MCPServer:
             expected_revision=expected_revision,
             force_sor=force_sor,
         )
+
+    @mcp.tool(description="Create a supporting issue (bug|change|feature).")
+    def issue_create(
+        type: str,
+        title: str,
+        actor: str,
+        description: str = "",
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        return handle_issue_create(
+            get_context(),
+            type=type,
+            title=title,
+            description=description,
+            actor=actor,
+            session_id=session_id,
+        )
+
+    @mcp.tool(description="List supporting issues with optional type/status filters.")
+    def issue_list(
+        type: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        return handle_issue_list(get_context(), type=type, status=status)
+
+    @mcp.tool(description="Get one supporting issue by id.")
+    def issue_get(issue_id: str) -> dict[str, Any]:
+        return handle_issue_get(get_context(), issue_id=issue_id)
+
+    @mcp.tool(description="Accept a supporting issue (human-only).")
+    def issue_accept(actor: str, issue_id: str) -> dict[str, Any]:
+        return handle_issue_accept(get_context(), actor=actor, issue_id=issue_id)
+
+    @mcp.tool(description="Complete a supporting issue (human-only).")
+    def issue_complete(actor: str, issue_id: str) -> dict[str, Any]:
+        return handle_issue_complete(get_context(), actor=actor, issue_id=issue_id)
 
     return mcp
 
