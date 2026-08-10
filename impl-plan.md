@@ -202,7 +202,7 @@ flowchart LR
 
 ### C00 — Scaffold
 
-- [ ] **C00 — Scaffold**
+- [x] **C00 — Scaffold**
 
 **Goal:** Create the `src/circleai/` package runway, dependencies, entrypoint stubs, and a temp-git test fixture.
 
@@ -810,7 +810,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 
 ## Chunk checklist (board)
 
-- [ ] C00 — Scaffold
+- [x] C00 — Scaffold
 - [ ] C00b — Issues Postgres schema (Alembic / 3NF)
 - [ ] C01 — SOR schemas and models
 - [ ] C02 — GitSorAdapter
