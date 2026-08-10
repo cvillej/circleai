@@ -100,10 +100,16 @@ def persist_bundle(
 ) -> UUID:
     """Upsert manifest, plan, and documents from a RepoPlanBundle."""
     workspace = store.get_or_create_workspace(repo_root)
+    last_sor_sha = bundle.manifest.last_sor_sha
+    if last_sor_sha is None:
+        manifest_row = store.get_manifest(workspace.id)
+        if manifest_row is not None and manifest_row.last_sor_sha is not None:
+            last_sor_sha = manifest_row.last_sor_sha
+            bundle.manifest.last_sor_sha = last_sor_sha
     store.upsert_manifest(
         workspace.id,
         revision=bundle.manifest.revision,
-        last_sor_sha=bundle.manifest.last_sor_sha,
+        last_sor_sha=last_sor_sha,
         content_hashes=dict(bundle.manifest.content_hashes),
         indexes=bundle.manifest.indexes.model_dump(mode="json"),
     )

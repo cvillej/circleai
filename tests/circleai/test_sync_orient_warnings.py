@@ -8,12 +8,15 @@ from pathlib import Path
 from circleai.consent import propose_gate
 from circleai.git_sor import GitSorAdapter
 from circleai.models import Actor, ApprovalKind, DirtyReason, DirtyState, WorkOrderAction
+from circleai.models.enums import PitchState
 from circleai.models.envelopes import SuccessEnvelope
+from circleai.models.plan import Pitch
+from circleai.models.serde import load_manifest
 from circleai.orientation.service import orient
 from circleai.plan_integrity import PlanIntegrity
 from circleai.workspace.store import WorkspaceStore
 from circleai.workspace.verify import VerifyStatus, verify_pending_apply
-from sync_test_helpers import apply_envelope, commit_readme, seed_shaped_pitch, seed_sor
+from sync_test_helpers import apply_envelope, finish_envelope, seed_shaped_pitch, seed_sor
 
 
 def _commit_circleai(repo: Path, message: str) -> str:
@@ -56,7 +59,6 @@ def test_orient_pending_apply_without_file_apply(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
 ) -> None:
-    commit_readme(temp_git_repo)
     _propose_bet_gate(workspace_store, temp_git_repo)
 
     envelope = orient(temp_git_repo, workspace_store=workspace_store)
@@ -78,7 +80,6 @@ def test_orient_partial_apply_surfaces_apply_failed_recovery(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
 ) -> None:
-    commit_readme(temp_git_repo)
     _, _, result = _propose_bet_gate(workspace_store, temp_git_repo)
 
     assert result.file_bundle is not None
@@ -102,7 +103,6 @@ def test_orient_uncommitted_sor_after_full_apply_without_commit(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
 ) -> None:
-    commit_readme(temp_git_repo)
     _, _, result = _propose_bet_gate(workspace_store, temp_git_repo)
 
     apply_envelope(temp_git_repo, result)
@@ -122,7 +122,6 @@ def test_orient_syncs_last_sor_sha_after_sor_commit(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
 ) -> None:
-    commit_readme(temp_git_repo)
     _, revision, result = _propose_bet_gate(workspace_store, temp_git_repo)
 
     apply_envelope(temp_git_repo, result)
@@ -144,3 +143,41 @@ def test_orient_syncs_last_sor_sha_after_sor_commit(
 
     bundle = GitSorAdapter(temp_git_repo).load()
     assert bundle.manifest.last_sor_sha is None
+
+
+def test_next_mutator_embeds_pg_last_sor_sha_in_manifest(
+    workspace_store: WorkspaceStore,
+    temp_git_repo: Path,
+) -> None:
+    integrity, revision, result = _propose_bet_gate(workspace_store, temp_git_repo)
+
+    apply_envelope(temp_git_repo, result)
+    assert verify_pending_apply(temp_git_repo, workspace_store).status == VerifyStatus.CLEARED
+
+    head_sha = _commit_circleai(temp_git_repo, f"circleai: propose_gate [{revision + 1}]")
+    orient(temp_git_repo, workspace_store=workspace_store)
+
+    draft = integrity.apply_soft_draft(
+        lambda bundle: bundle.plan.pitches.update(
+            {
+                "p2": Pitch(
+                    state=PitchState.INTENT,
+                    queue_position=1,
+                    problem="Catch-up draft",
+                )
+            }
+        ),
+        action="embed_last_sor_sha",
+    )
+    assert draft.ok is True
+    assert draft.file_bundle is not None
+
+    manifest_entry = next(
+        entry for entry in draft.file_bundle if entry.path.endswith("manifest.json")
+    )
+    manifest = load_manifest(manifest_entry.content)
+    assert manifest.last_sor_sha == head_sha
+
+    finish_envelope(temp_git_repo, workspace_store, draft)
+    reloaded = GitSorAdapter(temp_git_repo).load()
+    assert reloaded.manifest.last_sor_sha == head_sha

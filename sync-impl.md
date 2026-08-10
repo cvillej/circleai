@@ -904,7 +904,7 @@ flowchart LR
 
 ### S11d — Evidence and last_sor_sha
 
-- [ ] **S11d — Evidence and last_sor_sha**
+- [x] **S11d — Evidence and last_sor_sha**
 
 **Goal:** Agent-committed SOR SHAs are visible to evidence audit; tree `manifest.last_sor_sha` catches up on subsequent applies.
 

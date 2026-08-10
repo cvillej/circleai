@@ -274,6 +274,7 @@ class PlanIntegrity:
     ) -> SuccessEnvelope:
         assert self._workspace_store is not None
         repo_root = self._adapter.root
+        self._merge_pg_last_sor_sha(bundle)
         workspace_id = persist_bundle(self._workspace_store, repo_root, bundle)
         fields = build_apply_envelope_fields(
             bundle,
@@ -313,6 +314,18 @@ class PlanIntegrity:
             return
         workspace_id = persist_bundle(self._workspace_store, self._adapter.root, bundle)
         self._workspace_store.clear_pending_apply(workspace_id)
+
+    def _merge_pg_last_sor_sha(self, bundle: RepoPlanBundle) -> None:
+        if self._workspace_store is None:
+            return
+        workspace = self._workspace_store.find_workspace(self._adapter.root)
+        if workspace is None:
+            return
+        manifest_row = self._workspace_store.get_manifest(workspace.id)
+        if manifest_row is None or manifest_row.last_sor_sha is None:
+            return
+        if bundle.manifest.last_sor_sha != manifest_row.last_sor_sha:
+            bundle.manifest.last_sor_sha = manifest_row.last_sor_sha
 
     def _verify_before_mutator(
         self,

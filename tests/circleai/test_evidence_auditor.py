@@ -248,3 +248,17 @@ def test_valid_last_sor_sha_passes(
 
     report = EvidenceAuditor(temp_git_repo, bundle.plan, bundle.manifest).audit()
     assert report.ok
+
+
+def test_unset_last_sor_sha_ok_when_head_is_sor(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    seed_sor(temp_git_repo, workspace_store)
+    bundle = _load(temp_git_repo)
+    assert git_head_sha(temp_git_repo)  # HEAD is a SOR commit after seed
+
+    bundle.manifest.last_sor_sha = None
+    report = EvidenceAuditor(temp_git_repo, bundle.plan, bundle.manifest).audit()
+    assert report.ok
+    assert "last_sor_sha_valid" not in _checks(report)
