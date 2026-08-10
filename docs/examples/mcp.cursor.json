@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "circleai": {
+      "command": "uv",
+      "args": ["run", "circleai-mcp"],
+      "cwd": "/absolute/path/to/your/repo"
+    }
+  }
+}

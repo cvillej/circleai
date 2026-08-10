@@ -740,7 +740,7 @@ flowchart LR
 
 ### C15 — Agent / host docs
 
-- [ ] **C15 — Agent / host docs**
+- [x] **C15 — Agent / host docs**
 
 **Goal:** Operability docs so humans and agents use the control plane correctly.
 
@@ -827,5 +827,5 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C12 — Human CLI
 - [x] C13 — Host enforcement
 - [x] C14 — Contract tests
-- [ ] C15 — Agent / host docs
+- [x] C15 — Agent / host docs
 - [ ] C16 — Shape Up migration (optional)
