@@ -847,7 +847,7 @@ flowchart LR
 
 ### RM04 — Workspace-keyed writers (multi-repo first-class)
 
-- [ ] **RM04 — Workspace-keyed writers**
+- [x] **RM04 — Workspace-keyed writers**
 
 **Goal:** Row-level isolation by `repo_workspace` so two MCP processes on different repos do not block each other; same-repo writers contend predictably.
 

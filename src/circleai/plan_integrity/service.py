@@ -52,13 +52,15 @@ class PlanIntegrity:
         actor: Actor | None = None,
     ) -> SuccessEnvelope | RejectionEnvelope:
         """Apply a soft draft write without SOR commit or revision bump."""
-        rejection = self._verify_before_mutator(actor=actor)
-        if rejection is not None:
-            return rejection
-
         workspace_rejection = self._require_workspace_store(actor=actor)
         if workspace_rejection is not None:
             return workspace_rejection
+
+        self._lock_workspace_for_write()
+
+        rejection = self._verify_before_mutator(actor=actor)
+        if rejection is not None:
+            return rejection
 
         bundle = self._load_bundle()
         if self._adapter.has_circleai_merge_conflict():
@@ -92,13 +94,15 @@ class PlanIntegrity:
         is_retry: bool = False,
     ) -> SuccessEnvelope | RejectionEnvelope:
         """Run a durable mutator: PG working store + file_bundle for agent apply."""
-        rejection = self._verify_before_mutator(actor=actor)
-        if rejection is not None:
-            return rejection
-
         workspace_rejection = self._require_workspace_store(actor=actor)
         if workspace_rejection is not None:
             return workspace_rejection
+
+        self._lock_workspace_for_write()
+
+        rejection = self._verify_before_mutator(actor=actor)
+        if rejection is not None:
+            return rejection
 
         bundle = self._load_bundle()
 
@@ -243,6 +247,10 @@ class PlanIntegrity:
                 persist_bundle(self._workspace_store, self._adapter.root, bundle)
 
         return self._success(bundle)
+
+    def _lock_workspace_for_write(self) -> None:
+        assert self._workspace_store is not None
+        self._workspace_store.lock_workspace_for_write(self._adapter.root)
 
     def _require_workspace_store(
         self,

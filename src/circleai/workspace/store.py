@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from circleai.git_sor.adapter import GitSorAdapter
@@ -34,6 +35,10 @@ class WorkspaceStore:
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    def commit(self) -> None:
+        """Commit pending working-store writes (tests: release locks before handler scopes)."""
+        self._session.commit()
+
     def get_or_create_workspace(
         self,
         repo_root: str | Path,
@@ -41,25 +46,50 @@ class WorkspaceStore:
         git_toplevel: str | None = None,
     ) -> RepoWorkspace:
         normalized = normalize_repo_root(repo_root)
-        workspace = self._session.scalar(
-            select(RepoWorkspace).where(RepoWorkspace.repo_root == normalized)
-        )
+        workspace = self._get_workspace_by_repo(repo_root)
         if workspace is not None:
-            if git_toplevel is not None and workspace.git_toplevel != git_toplevel:
-                workspace.git_toplevel = git_toplevel
-                workspace.updated_at = datetime.now(tz=UTC)
+            self._maybe_refresh_git_toplevel(workspace, git_toplevel=git_toplevel)
             return workspace
 
         now = datetime.now(tz=UTC)
-        workspace = RepoWorkspace(
-            id=uuid4(),
-            repo_root=normalized,
-            git_toplevel=git_toplevel,
-            created_at=now,
-            updated_at=now,
-        )
-        self._session.add(workspace)
-        self._session.flush()
+        try:
+            with self._session.begin_nested():
+                workspace = RepoWorkspace(
+                    id=uuid4(),
+                    repo_root=normalized,
+                    git_toplevel=git_toplevel,
+                    created_at=now,
+                    updated_at=now,
+                )
+                self._session.add(workspace)
+                self._session.flush()
+        except IntegrityError:
+            workspace = self._get_workspace_by_repo(repo_root)
+            if workspace is None:
+                raise
+
+        self._maybe_refresh_git_toplevel(workspace, git_toplevel=git_toplevel)
+        return workspace
+
+    def lock_workspace_for_write(
+        self,
+        repo_root: str | Path,
+        *,
+        git_toplevel: str | None = None,
+    ) -> RepoWorkspace:
+        """Pessimistic lock on repo_workspace for mutator writes (RM04)."""
+        normalized = normalize_repo_root(repo_root)
+        workspace = self._select_workspace_for_update(normalized)
+        if workspace is not None:
+            self._maybe_refresh_git_toplevel(workspace, git_toplevel=git_toplevel)
+            return workspace
+
+        self.get_or_create_workspace(repo_root, git_toplevel=git_toplevel)
+        workspace = self._select_workspace_for_update(normalized)
+        if workspace is None:
+            msg = f"workspace row missing after get_or_create for {normalized}"
+            raise RuntimeError(msg)
+        self._maybe_refresh_git_toplevel(workspace, git_toplevel=git_toplevel)
         return workspace
 
     def upsert_manifest(
@@ -248,6 +278,23 @@ class WorkspaceStore:
             select(RepoWorkspace).where(RepoWorkspace.repo_root == normalized)
         )
 
+    def _select_workspace_for_update(self, normalized_repo_root: str) -> RepoWorkspace | None:
+        return self._session.scalar(
+            select(RepoWorkspace)
+            .where(RepoWorkspace.repo_root == normalized_repo_root)
+            .with_for_update()
+        )
+
+    @staticmethod
+    def _maybe_refresh_git_toplevel(
+        workspace: RepoWorkspace,
+        *,
+        git_toplevel: str | None,
+    ) -> None:
+        if git_toplevel is not None and workspace.git_toplevel != git_toplevel:
+            workspace.git_toplevel = git_toplevel
+            workspace.updated_at = datetime.now(tz=UTC)
+
     def hydrate_from_repo(self, repo_root: str | Path) -> RepoPlanBundle:
         """Load ``.circleai/`` from repo and upsert all PG working-store rows."""
         root = Path(repo_root)
@@ -278,6 +325,9 @@ class WorkspaceStore:
             return self.hydrate_from_repo(root)
 
         if manifest_row.revision == tree_bundle.manifest.revision:
+            return bundle_from_workspace(self, workspace.id)
+
+        if self.get_pending_apply(workspace.id) is not None:
             return bundle_from_workspace(self, workspace.id)
 
         return self.rehydrate_from_repo(root)

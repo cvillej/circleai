@@ -1,11 +1,16 @@
-"""RM01/RM02: shared Engine, UoW, Postgres timeouts, test DB lease."""
+"""RM01/RM02/RM04: shared Engine, UoW, Postgres timeouts, workspace locks."""
 
 from __future__ import annotations
 
+import subprocess
+import threading
+import time
 from pathlib import Path
+from uuid import UUID
 from unittest.mock import patch
 
-from sqlalchemy import text
+from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from circleai.config import reset_settings_cache
@@ -22,7 +27,8 @@ from circleai.issues.db import (
 from circleai.plan_integrity import PlanIntegrity
 from circleai.transition_api.context import TransitionContext
 from circleai.transition_api.handlers import handle_pitch_upsert
-from circleai.workspace.store import WorkspaceStore
+from circleai.workspace.models import RepoWorkspace
+from circleai.workspace.store import WorkspaceStore, normalize_repo_root
 from sync_test_helpers import commit_readme, integrity_with_store
 
 
@@ -103,3 +109,187 @@ def test_handler_mutate_and_finalize_share_session(
     assert response["ok"] is True
     assert len(session_ids) >= 2
     assert len(set(session_ids)) == 1
+
+
+def _init_temp_repo(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init"], cwd=path, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.name", "CircleAI Test"],
+        cwd=path,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.email", "test@circleai.local"],
+        cwd=path,
+        check=True,
+        capture_output=True,
+    )
+    return path
+
+
+def test_lock_workspace_for_write_matches_get_or_create(
+    database_url: str,
+    postgres_test_lease: str,
+    tmp_path: Path,
+) -> None:
+    repo = _init_temp_repo(tmp_path / "repo")
+    factory = get_session_factory(database_url)
+    session = factory()
+    try:
+        store = WorkspaceStore(session)
+        created = store.get_or_create_workspace(repo)
+        session.commit()
+        locked = store.lock_workspace_for_write(repo)
+        assert locked.id == created.id
+        session.commit()
+    finally:
+        session.close()
+
+
+def test_get_or_create_workspace_concurrent_first_touch(
+    database_url: str,
+    postgres_test_lease: str,
+    tmp_path: Path,
+) -> None:
+    repo = _init_temp_repo(tmp_path / "repo")
+    factory = get_session_factory(database_url)
+    barrier = threading.Barrier(2)
+    results: list[UUID] = []
+    errors: list[Exception] = []
+
+    def worker() -> None:
+        session = factory()
+        try:
+            store = WorkspaceStore(session)
+            barrier.wait(timeout=5)
+            workspace = store.get_or_create_workspace(repo)
+            results.append(workspace.id)
+            session.commit()
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            session.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert not errors, errors
+    assert len(results) == 2
+    assert results[0] == results[1]
+
+    verify_session = factory()
+    try:
+        rows = verify_session.scalars(
+            select(RepoWorkspace).where(
+                RepoWorkspace.repo_root == normalize_repo_root(repo)
+            )
+        ).all()
+        assert len(rows) == 1
+        assert rows[0].id == results[0]
+    finally:
+        verify_session.close()
+
+
+def test_multi_repo_for_update_does_not_block(
+    database_url: str,
+    postgres_test_lease: str,
+    tmp_path: Path,
+) -> None:
+    repo_a = _init_temp_repo(tmp_path / "repo_a")
+    repo_b = _init_temp_repo(tmp_path / "repo_b")
+    factory = get_session_factory(database_url)
+    a_locked = threading.Event()
+    b_elapsed_ms: list[float] = []
+    errors: list[Exception] = []
+
+    def hold_repo_a() -> None:
+        session = factory()
+        try:
+            store = WorkspaceStore(session)
+            store.lock_workspace_for_write(repo_a)
+            a_locked.set()
+            time.sleep(0.4)
+            session.commit()
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            session.close()
+
+    def lock_repo_b() -> None:
+        if not a_locked.wait(timeout=5):
+            errors.append(TimeoutError("repo A lock not acquired"))
+            return
+        session = factory()
+        try:
+            store = WorkspaceStore(session)
+            start = time.monotonic()
+            store.lock_workspace_for_write(repo_b)
+            b_elapsed_ms.append((time.monotonic() - start) * 1000)
+            session.commit()
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            session.close()
+
+    thread_a = threading.Thread(target=hold_repo_a)
+    thread_b = threading.Thread(target=lock_repo_b)
+    thread_a.start()
+    thread_b.start()
+    thread_a.join(timeout=10)
+    thread_b.join(timeout=10)
+
+    assert not errors, errors
+    assert b_elapsed_ms
+    assert b_elapsed_ms[0] < 200
+
+
+def test_same_repo_for_update_contends_fail_fast(
+    database_url: str,
+    postgres_test_lease: str,
+    tmp_path: Path,
+) -> None:
+    repo = _init_temp_repo(tmp_path / "repo")
+    factory = get_session_factory(database_url)
+    holder = factory()
+    contender = factory()
+    holder_ready = threading.Event()
+    contender_error: list[Exception] = []
+
+    try:
+        holder_store = WorkspaceStore(holder)
+        holder_store.get_or_create_workspace(repo)
+        holder.commit()
+
+        holder_store.lock_workspace_for_write(repo)
+        holder_ready.set()
+
+        def attempt_contending_lock() -> None:
+            if not holder_ready.wait(timeout=5):
+                contender_error.append(TimeoutError("holder not ready"))
+                return
+            store = WorkspaceStore(contender)
+            start = time.monotonic()
+            try:
+                store.lock_workspace_for_write(repo)
+                contender.commit()
+            except OperationalError as exc:
+                contender_error.append(exc)
+            finally:
+                elapsed = time.monotonic() - start
+                assert elapsed < 8, "lock contention should fail within lock_timeout"
+
+        thread = threading.Thread(target=attempt_contending_lock)
+        thread.start()
+        thread.join(timeout=10)
+
+        assert len(contender_error) == 1
+        assert isinstance(contender_error[0], OperationalError)
+    finally:
+        holder.rollback()
+        holder.close()
+        contender.close()

@@ -252,10 +252,10 @@ Executable board: [sync-impl.md](../../sync-impl.md) (**RM01–RM04**). Do not s
 
 ### P2 → RM04 — Workspace-keyed writers (multi-repo first-class)
 
-- [ ] `SELECT … FOR UPDATE` on `repo_workspace` for working-store mutators (**RM04**)
-- [ ] Race-safe `get_or_create_workspace` (constraint + retry / upsert) (**RM04**)
-- [ ] Acceptance: two MCP processes against two temp repos on one Postgres do not block each other on the happy path (**RM04**)
-- [ ] Acceptance: same-repo concurrent mutators contend only on that workspace row and fail within `lock_timeout` or via revision guards (**RM04**)
+- [x] `SELECT … FOR UPDATE` on `repo_workspace` for working-store mutators (**RM04**)
+- [x] Race-safe `get_or_create_workspace` (constraint + retry / upsert) (**RM04**)
+- [x] Acceptance: two MCP processes against two temp repos on one Postgres do not block each other on the happy path (**RM04**)
+- [x] Acceptance: same-repo concurrent mutators contend only on that workspace row and fail within `lock_timeout` or via revision guards (**RM04**)
 
 ### P3 — Optional later (not required before S11c)
 
