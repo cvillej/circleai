@@ -410,7 +410,7 @@ flowchart LR
 
 ### S01 — Checksum helpers and Dirty semantics
 
-- [ ] **S01 — Checksum helpers and Dirty semantics**
+- [x] **S01 — Checksum helpers and Dirty semantics**
 
 **Goal:** Implement locked checksum algorithms and Dirty/`apply_failed` helpers without changing mutator behavior yet.
 

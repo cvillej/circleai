@@ -24,6 +24,8 @@ def work_order_action_for_dirty_reason(reason: DirtyReason | None) -> WorkOrderA
         return WorkOrderAction.FIX_TREE
     if reason == DirtyReason.TRANSITION_FAILED:
         return WorkOrderAction.RETRY_TRANSITION
+    if reason == DirtyReason.APPLY_FAILED:
+        return WorkOrderAction.ORIENT_RELOAD
     return WorkOrderAction.IDLE
 
 
