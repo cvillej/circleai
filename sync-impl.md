@@ -984,7 +984,7 @@ flowchart LR
 
 ### S12 — Cutover, impl-plan cross-links, agent rules final sync
 
-- [ ] **S12 — Cutover and doc final sync**
+- [x] **S12 — Cutover and doc final sync**
 
 **Goal:** Final documentation cutover; cross-link boards; migration notes for repos mid-flight.
 
@@ -1008,7 +1008,7 @@ flowchart LR
 
 ## Mandatory test scenarios
 
-Each scenario MUST have an automated test in **S10** (and supporting unit tests in earlier chunks as noted). Run with `CIRCLEAI_AGENT_APPLY=1` and Postgres available.
+Each scenario MUST have an automated test in **S10** (and supporting unit tests in earlier chunks as noted). Run with Postgres available (`DATABASE_URL` set).
 
 | ID | Scenario | Steps | Expected outcome | Primary chunk |
 |----|----------|-------|------------------|---------------|
@@ -1040,16 +1040,16 @@ Agents implementing S10 SHOULD use this helper in tests; production agents must 
 
 ---
 
-## Cutover notes (complete in S12)
+## Cutover notes (completed S12)
 
-When flipping to agent-apply as the only path (**S11b–S11f**):
+After agent-apply became the only happy path (**S11b–S11f**):
 
-1. **In-flight repos** with uncommitted `.circleai/` from legacy MCP writes: run `orient`; if clean, continue. If `draft_local`, commit or discard before finishing S11f.
+1. **In-flight repos** with uncommitted `.circleai/` from legacy MCP writes: run `orient`; if clean, continue. If `draft_local`, commit or discard.
 2. **Mid-pending legacy**: no PG `pending_apply` row — first load hydrates from tree only.
-3. **Environment**: dual-run `CIRCLEAI_AGENT_APPLY=1` applied during S06–S10; flag removed in S11a/S11b (agent-apply always on when `DATABASE_URL` is set).
-4. **Agent instructions**: point coding agents to [docs/agent-circleai.md](docs/agent-circleai.md) apply section after S12.
+3. **Environment**: `CIRCLEAI_AGENT_APPLY` was removed in S11a/S11b; agent-apply is always on when `DATABASE_URL` is set.
+4. **Agent instructions**: coding agents apply bundles per [docs/agent-circleai.md](docs/agent-circleai.md) § Apply protocol.
 
-- [ ] Cutover checklist executed on dogfood repo (mark in S12)
+- [x] Cutover checklist executed on dogfood repo (mark in S12)
 
 ---
 

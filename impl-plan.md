@@ -20,7 +20,7 @@ When a transition, guard, or invariant is unclear, **cite the SDLC table**. Narr
 1. Work chunks in order (`C00` → `C16`, plus `C00b` / `C11b`). Do not start a chunk until its prerequisites are checked off.
 2. One chunk active at a time. Mark `- [ ]` → `- [x]` only when **Acceptance** passes.
 3. Agents MUST NOT fire human-only edges as `actor=agent` in production paths; tests may simulate `actor=human`.
-4. Keep existing Shape Up Postgres code (`src/repomagic/shapeup/`) intact until **C16**. CircleAI **RepoPlan SOR is `.circleai/` only** — never pitch/slice/approval state in Postgres.
+4. Keep existing Shape Up Postgres code (`src/repomagic/shapeup/`) intact until **C16**. CircleAI **RepoPlan SOR is `.circleai/` only** — authoritative pitch/slice/approval state never lives in Postgres (a non-authoritative MCP working store is allowed; see [sync-impl.md](sync-impl.md)).
 5. Out of v1 (do not build): sealed vault, ADR auto-resolve allowlists, capacity dial, remote multi-tenant MCP auth, harder publish gate (Policy B: unpushed warns, does not block arm).
 
 ---
@@ -63,11 +63,11 @@ flowchart TB
   Issues --> Postgres
 ```
 
-**Consistency root (RepoPlan):** one `RepoPlan` + monotonic `revision`. Modules are in-process BCs, not microservices. Durable success = dual-write `.circleai/` + one SOR git commit + revision bump.
+**Consistency root (RepoPlan):** one `RepoPlan` + monotonic `revision`. Modules are in-process BCs, not microservices. Durable success = mutator returns `file_bundle` → agent or CLI applies bytes under `.circleai/` → one SOR git commit → verify → revision bump. See [sync-impl.md](sync-impl.md) for the agent-apply protocol.
 
 **Supporting store (Issues):** Postgres schema for agent/human-reported issues (bug / change / feature). **Not** RepoPlan SOR. MCP exposes create/list/lifecycle tools; lifecycle dates drive status.
 
-**Stack (locked):** Python 3.12+, `uv`, official `mcp` SDK (stdio), Pydantic v2, Typer CLI, subprocess `git` via `GitSorAdapter`. Postgres 16 via Docker Compose for **supporting** data (issues + Shape Up predecessor / migration). SQLAlchemy 2 + **Alembic** for all Postgres schema changes.
+**Stack (locked):** Python 3.12+, `uv`, official `mcp` SDK (stdio), Pydantic v2, Typer CLI, subprocess `git` via `GitSorAdapter`. Postgres 16 via Docker Compose for **issues**, Shape Up predecessor / migration, and the **non-authoritative MCP working store** ([sync-impl.md](sync-impl.md)). SQLAlchemy 2 + **Alembic** for all Postgres schema changes.
 
 ---
 
@@ -77,7 +77,7 @@ Applies to every CircleAI Postgres schema (issues now; any future non-SOR tables
 
 1. **Prefer 3NF** — no redundant derived columns as authority; lookup tables for closed classifications; one fact per place. Denormalize only with an explicit, documented exception.
 2. **Alembic is mandatory** — all DDL lands as Alembic revisions under `alembic/versions/`; no hand-applied schema drift. Reuse the existing Alembic setup; new objects live in a **separate PostgreSQL schema** from `shapeup`.
-3. **RepoPlan stays in git** — pitches, slices, approvals, dispatch, ADRs, decision log, revision/manifest MUST NOT be **authoritative** in Postgres. A non-authoritative MCP working store is defined in [sync-impl.md](sync-impl.md) (S02+).
+3. **RepoPlan stays in git** — pitches, slices, approvals, dispatch, ADRs, decision log, revision/manifest MUST NOT be **authoritative** in Postgres. A non-authoritative MCP working store (session/cache, pending apply, crash recovery) is defined in [sync-impl.md](sync-impl.md); git wins on conflict.
 
 ### Issues domain (supporting)
 

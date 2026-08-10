@@ -228,13 +228,13 @@ flowchart TB
 | **Knowledge** | Knowledge | ADR registry after human-approved create; `adr_list` / `adr_get` consult |
 | **ProcessMemory** | ProcessMemory | Append-only decision log on required process events |
 | **PlanIntegrity** | PlanIntegrity | Dirty / dirty_reason; revision; soft draft vs durable mutator; recovery; escape hatch coordination |
-| **GitSorAdapter** | Git SOR (infra) | Load/store `.circleai/`; dual-write artifacts; perform SOR `git commit`; report commit failure |
+| **GitSorAdapter** | Git SOR (infra) | Load `.circleai/`; verify tree bytes; legacy write/commit only on human `fix_tree` |
 
 ### Consistency rule
 
 All mutating components participate in **one** RepoPlan transaction boundary:
 
-- Durable success ⇒ PlanIntegrity advances `revision` and GitSorAdapter lands one SOR commit
+- Durable success ⇒ mutator returns `file_bundle`; agent or CLI applies bytes and lands one SOR commit; PlanIntegrity verifies and advances `revision`
 - Failed SOR ⇒ `transition_pending` + `dirty_reason=transition_failed` (no false success)
 - Revision mismatch / merge conflict ⇒ Dirty `conflict` and Orientation-class reload WorkOrder
 

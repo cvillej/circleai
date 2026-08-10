@@ -267,13 +267,7 @@ CircleAI-Slice: <slice_id>
 
 in a product commit message. Intermediate product commits may omit the trailer; `complete_slice` validates final evidence.
 
-### Transitional note (runtime today)
-
-The agent-apply pivot ([sync-impl.md](../sync-impl.md) S01–S12) is rolling out. Until complete, MCP may dual-write `.circleai/` and omit `file_bundle` in some envelopes.
-
-When `file_bundle` **is** present — apply exactly as above.
-
-When absent — do not hand-edit `.circleai/`; treat git under `.circleai/` as SOR either way.
+When mutating tools return a `file_bundle`, apply exactly as in [agent-circleai.md](agent-circleai.md) § Apply protocol. Do not hand-edit `.circleai/` outside returned bundles in normal flow.
 
 ---
 

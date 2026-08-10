@@ -49,7 +49,7 @@ Authoritative plan state is **git only** under `.circleai/`:
 - Pitches, slices, approvals, dispatch, ADRs, decision log, revision/manifest
 - Never treat Postgres as **authoritative** plan state (MCP may use a non-authoritative working cache; see [sync-impl.md](../sync-impl.md))
 
-### Apply protocol (sync pivot — see sync-impl.md S00/S12)
+### Apply protocol
 
 When mutating tools return a `file_bundle`:
 

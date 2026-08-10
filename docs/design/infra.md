@@ -80,12 +80,12 @@ TransitionApi  → MCP tool handlers
 Orientation    → orient / WorkOrder priority
 Betting, Consent, Dispatch, Execution
 Knowledge, ProcessMemory, PlanIntegrity
-WorkspaceStore → PG working store hydrate/rehydrate (sync pivot S02+)
-GitSorAdapter  → .circleai/ load + verify (write/commit legacy until S11)
+WorkspaceStore → PG working store hydrate/rehydrate
+GitSorAdapter  → .circleai/ load + verify (legacy write/commit: `fix_tree` recovery only)
 PostgresAdapter (optional) → issues / migration / projections / ops
 ```
 
-Target consistency root (agent-apply pivot): in-memory RepoPlan apply → return `file_bundle` → agent write + SOR commit → verify → bump revision (PlanIntegrity). Legacy path (until S11): dual-write files → MCP `sor_commit` → bump revision.
+**Consistency root (agent-apply):** in-memory RepoPlan apply → return `file_bundle` → agent or CLI write + SOR commit → verify → bump revision (PlanIntegrity). Legacy MCP direct-write was removed in S11b; `write_working_tree` / `sor_commit` remain only on human `fix_tree`.
 
 ---
 
@@ -201,7 +201,7 @@ Extend the existing `.env` contract; every runtime variable stays documented in 
 |----------|---------|---------|
 | `POSTGRES_*` / `DATABASE_URL` | Compose, Alembic, migration/ops | Supporting Postgres |
 | `CIRCLEAI_REPO_ROOT` | MCP (optional) | Override git toplevel; default = process cwd / detection |
-| `CIRCLEAI_GIT_COMMITTER_NAME` / `EMAIL` | Agent SOR commits (legacy MCP path until S11) | Configured committer identity for `circleai:` commits |
+| `CIRCLEAI_GIT_COMMITTER_NAME` / `EMAIL` | Agent or CLI SOR commits | Configured committer identity for `circleai:` commits |
 | `CIRCLEAI_LEASE_TTL_SECONDS` | MCP | Override default 4h if needed |
 | Host-provided `actor` / `session_id` | Each MCP call | Not long-lived env secrets; injected per call |
 

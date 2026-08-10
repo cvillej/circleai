@@ -72,10 +72,10 @@ Append-only process events (not ADRs). Frontmatter: `id`, `event_type`, `at` (UT
 
 Filename convention: `<utc>-<id>.md` where `<utc>` is ISO-8601 compact UTC (e.g. `20260810T120000Z`).
 
-## Dual-write rule
+## Agent-apply and one SOR commit
 
-Durable mutators commit `plan.json`, related markdown/JSON artifacts, and updated `manifest.json` hashes in **one** SOR git commit per transition. Product commits with `CircleAI-Slice:` trailers are separate (Policy A).
+Durable mutators return a `file_bundle` covering `plan.json`, related markdown/JSON artifacts, and updated `manifest.json` hashes. The agent or human CLI writes those paths under `.circleai/`, then makes **one** SOR git commit per transition. Product commits with `CircleAI-Slice:` trailers are separate (Policy A).
 
 ## Out of scope here
 
-Git adapter I/O (C02), domain transitions, MCP tools, Postgres RepoPlan tables.
+Git adapter I/O (C02), domain transitions, MCP tools, authoritative Postgres RepoPlan tables (non-authoritative working store is allowed; see [sync-impl.md](../../../sync-impl.md)).

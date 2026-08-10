@@ -6,14 +6,14 @@ Operator playbook for running CircleAI with Cursor (or another MCP host). Agent 
 
 ## Mental model
 
-CircleAI is a **per-repo control plane**. The MCP server reads and writes `.circleai/` in a git working tree. Agents do **not** need to know how CircleAI is implemented — they call MCP **tools** and follow the returned **WorkOrder**.
+CircleAI is a **per-repo control plane**. The MCP server reads RepoPlan from `.circleai/`, returns `file_bundle` bytes on mutators, and verifies agent apply. The agent or host writes `.circleai/` and runs SOR git commits. Agents do **not** need to know how CircleAI is implemented — they call MCP **tools** and follow the returned **WorkOrder**.
 
 Cursor does not connect to a server you start manually. For stdio MCP it **spawns** the server process and talks to it over stdin/stdout:
 
 ```text
-Cursor agent  --MCP tools-->  circleai-mcp process  --git-->  .circleai/ in target repo
+Cursor agent  --MCP tools-->  circleai-mcp process  --read/verify-->  .circleai/ in target repo
      |                              ^
-     +---- edits product files -----+  (same working tree)
+     +---- writes .circleai/ + product files --+  (same working tree; agent applies file_bundle)
 ```
 
 ### What `cwd` means (not "point the agent at CircleAI code")

@@ -105,7 +105,7 @@ Authority classes (Consent, Dispatch, Publish, Session work, Draft, Mediation, E
 
 | Concern | Classification |
 |---------|----------------|
-| `.circleai/` layout, SOR commits, dual-write | **Git SOR** (infrastructure) consumed by PlanIntegrity |
+| `.circleai/` layout, SOR commits, agent-apply bundles | **Git SOR** (infrastructure) consumed by PlanIntegrity |
 | Actor/session injection, trailer/hygiene hooks | **Host partner** (external) |
 | Shape Up Postgres | Obsolete partner; migration deferred; not a CircleAI domain |
 
@@ -523,7 +523,7 @@ flowchart LR
 |--------------|---------|-------|
 | Host → MCP | Upstream / Conformist (v1) | Trust-the-host for `actor` and `session_id`; MCP rejects illegal actor |
 | MCP ↔ domain modules | Published language | Tool names = transitions; WorkOrder = closed projection language |
-| PlanIntegrity → Git | Downstream SOR | Git commit is durability barrier; dual-write in one commit |
+| PlanIntegrity → Git | Downstream SOR | Git commit is durability barrier; one SOR commit per applied `file_bundle` |
 | Knowledge / Betting → Consent | Shared kernel (in-process) | Same Approval model; kind-specific effects |
 | Execution → Dispatch | Customer/Supplier (in-process) | Execution cannot claim without Dispatch arm |
 | Orientation → all modules | Open host service / facade | Read-only composition of machine state |

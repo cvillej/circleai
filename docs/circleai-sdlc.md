@@ -784,7 +784,6 @@ Read-only tools omit `file_bundle` unless returning recovery apply instructions 
 - **One MCP server per repo working tree** (root = git toplevel).
 - **Transport:** stdio (local host pairing).
 - On the agent-apply happy path, MCP returns `file_bundle` and `commit_reminder`; the agent (or human CLI with `--apply-bundle`) writes `.circleai/` and runs the SOR git commit. Product commits remain the agent/human git author.
-- Legacy MCP direct-write path may remain until sync pivot S11; see [sync-impl.md](../sync-impl.md).
 - Host passes `actor` and `session_id` on each relevant call.
 
 ### Session `holder`
