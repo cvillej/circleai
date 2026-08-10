@@ -4,6 +4,7 @@ import hashlib
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
+from contextvars import ContextVar, Token
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -14,6 +15,11 @@ from circleai.config import get_settings
 _engines: dict[str, Engine] = {}
 _session_factories: dict[str, sessionmaker[Session]] = {}
 _cache_lock = threading.RLock()
+
+_ambient_uow_session: ContextVar[Session | None] = ContextVar(
+    "ambient_uow_session",
+    default=None,
+)
 
 
 def get_database_url() -> str:
@@ -116,6 +122,43 @@ def release_test_db_lease(connection, database_url: str) -> None:
         text("SELECT pg_advisory_unlock(:key1, :key2)"),
         {"key1": key1, "key2": key2},
     )
+
+
+def current_uow_session() -> Session | None:
+    """Return the ambient Unit-of-Work Session for this context, if any."""
+    return _ambient_uow_session.get()
+
+
+@contextmanager
+def bind_uow_session(session: Session) -> Generator[Session, None, None]:
+    """Bind an existing Session as the ambient UoW (tests: fixture owns commit/close)."""
+    token: Token[Session | None] = _ambient_uow_session.set(session)
+    try:
+        yield session
+    finally:
+        _ambient_uow_session.reset(token)
+
+
+@contextmanager
+def uow_scope(database_url: str | None = None) -> Generator[Session, None, None]:
+    """One Session per request; join ambient Session when already bound."""
+    existing = _ambient_uow_session.get()
+    if existing is not None:
+        yield existing
+        return
+
+    factory = get_session_factory(database_url)
+    session = factory()
+    token = _ambient_uow_session.set(session)
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        _ambient_uow_session.reset(token)
+        session.close()
 
 
 @contextmanager

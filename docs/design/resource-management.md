@@ -244,9 +244,9 @@ Executable board: [sync-impl.md](../../sync-impl.md) (**RM01–RM04**). Do not s
 
 ### P1 → RM02 + RM03 — Request UoW (production correctness)
 
-- [ ] `uow_scope()` at TransitionApi edges; mutator + `_finalize_envelope` / orient share **one** Session (**RM02**)
-- [ ] Tests bind fixture Session to ambient UoW; dual-session handler tests eliminated (**RM02**)
-- [ ] Remove reliance on “commit before `handle_*`” as a required pattern (**RM02**)
+- [x] `uow_scope()` at TransitionApi edges; mutator + `_finalize_envelope` / orient share **one** Session (**RM02**)
+- [x] Tests bind fixture Session to ambient UoW; dual-session handler tests eliminated (**RM02**)
+- [x] Remove reliance on “commit before `handle_*`” as a required pattern (**RM02**)
 - [ ] Issue tools on same UoW rules (**RM03**)
 - [ ] Remove per-call `create_engine` from the request path (**RM03**)
 

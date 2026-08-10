@@ -80,7 +80,6 @@ def test_pitch_upsert_handler_serializes_apply_fields(
     db_session: Session,
 ) -> None:
     commit_readme(temp_git_repo)
-    db_session.commit()
     base = TransitionContext.from_repo(temp_git_repo)
     ctx = TransitionContext(
         adapter=base.adapter,

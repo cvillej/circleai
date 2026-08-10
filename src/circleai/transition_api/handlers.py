@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import wraps
 from typing import Any
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 
 from circleai.betting import PitchFields, patch_pitch, pitch_mark_shaped, pitch_reorder, pitch_upsert
 from circleai.consent import propose_gate, resolve_gate
+from circleai.config import get_settings
 from circleai.dispatch import arm_dispatch
 from circleai.execution import (
     SliceDef,
@@ -20,7 +22,7 @@ from circleai.execution import (
     unblock,
 )
 from circleai.knowledge.service import adr_get, adr_list
-from circleai.issues.db import session_scope
+from circleai.issues.db import session_scope, uow_scope
 from circleai.issues.exceptions import (
     InvalidIssueTypeError,
     InvalidReporterActorError,
@@ -53,6 +55,37 @@ _SESSION_REQUIRED_FAIL_FAST = frozenset(
         FailFastSubtype.BLOCKED,
     }
 )
+
+_ISSUE_TOOLS = frozenset(
+    {
+        "issue_create",
+        "issue_list",
+        "issue_get",
+        "issue_accept",
+        "issue_complete",
+    }
+)
+
+_READ_ONLY_REPO_PLAN_TOOLS = frozenset({"adr_list", "adr_get"})
+
+
+def with_repo_plan_uow(handler):
+    """Wrap a TransitionApi handler in request-scoped UoW when DATABASE_URL is set."""
+
+    @wraps(handler)
+    def wrapper(ctx: TransitionContext, **kwargs: Any) -> dict[str, Any]:
+        if get_settings().database_url is None:
+            return handler(ctx, **kwargs)
+        with uow_scope():
+            return handler(ctx, **kwargs)
+
+    return wrapper
+
+
+def _register_handler(name: str, handler):
+    if name in _ISSUE_TOOLS or name in _READ_ONLY_REPO_PLAN_TOOLS:
+        return handler
+    return with_repo_plan_uow(handler)
 
 
 def _facade_reject(
@@ -776,32 +809,55 @@ def handle_issue_complete(
 
 
 HANDLERS: dict[str, Any] = {
-    "orient": handle_orient,
-    "arm_dispatch": handle_arm_dispatch,
-    "start_slice": handle_start_slice,
-    "complete_slice": handle_complete_slice,
-    "fail_fast": handle_fail_fast,
-    "propose_gate": handle_propose_gate,
-    "resolve_gate": handle_resolve_gate,
-    "pitch_upsert": handle_pitch_upsert,
-    "pitch_mark_shaped": handle_pitch_mark_shaped,
-    "pitch_reorder": handle_pitch_reorder,
-    "patch_pitch": handle_patch_pitch,
-    "backlog_upsert": handle_backlog_upsert,
-    "unblock": handle_unblock,
-    "fix_tree": handle_fix_tree,
-    "adr_list": handle_adr_list,
-    "adr_get": handle_adr_get,
-    "issue_create": handle_issue_create,
-    "issue_list": handle_issue_list,
-    "issue_get": handle_issue_get,
-    "issue_accept": handle_issue_accept,
-    "issue_complete": handle_issue_complete,
+    name: _register_handler(name, handler)
+    for name, handler in {
+        "orient": handle_orient,
+        "arm_dispatch": handle_arm_dispatch,
+        "start_slice": handle_start_slice,
+        "complete_slice": handle_complete_slice,
+        "fail_fast": handle_fail_fast,
+        "propose_gate": handle_propose_gate,
+        "resolve_gate": handle_resolve_gate,
+        "pitch_upsert": handle_pitch_upsert,
+        "pitch_mark_shaped": handle_pitch_mark_shaped,
+        "pitch_reorder": handle_pitch_reorder,
+        "patch_pitch": handle_patch_pitch,
+        "backlog_upsert": handle_backlog_upsert,
+        "unblock": handle_unblock,
+        "fix_tree": handle_fix_tree,
+        "adr_list": handle_adr_list,
+        "adr_get": handle_adr_get,
+        "issue_create": handle_issue_create,
+        "issue_list": handle_issue_list,
+        "issue_get": handle_issue_get,
+        "issue_accept": handle_issue_accept,
+        "issue_complete": handle_issue_complete,
+    }.items()
 }
+
+
+# Re-export UoW-wrapped handlers for tests and direct imports.
+handle_orient = HANDLERS["orient"]
+handle_arm_dispatch = HANDLERS["arm_dispatch"]
+handle_start_slice = HANDLERS["start_slice"]
+handle_complete_slice = HANDLERS["complete_slice"]
+handle_fail_fast = HANDLERS["fail_fast"]
+handle_propose_gate = HANDLERS["propose_gate"]
+handle_resolve_gate = HANDLERS["resolve_gate"]
+handle_pitch_upsert = HANDLERS["pitch_upsert"]
+handle_pitch_mark_shaped = HANDLERS["pitch_mark_shaped"]
+handle_pitch_reorder = HANDLERS["pitch_reorder"]
+handle_patch_pitch = HANDLERS["patch_pitch"]
+handle_backlog_upsert = HANDLERS["backlog_upsert"]
+handle_unblock = HANDLERS["unblock"]
+handle_fix_tree = HANDLERS["fix_tree"]
 
 
 def dispatch_tool(ctx: TransitionContext, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     handler = HANDLERS.get(name)
     if handler is None:
+        if get_settings().database_url is not None:
+            with uow_scope():
+                return _facade_reject(ctx, f"unknown tool: {name}")
         return _facade_reject(ctx, f"unknown tool: {name}")
     return handler(ctx, **arguments)

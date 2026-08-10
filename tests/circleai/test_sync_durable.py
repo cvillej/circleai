@@ -104,13 +104,11 @@ def test_propose_gate_handler_serializes_apply_fields(
 ) -> None:
     base = TransitionContext.from_repo(temp_git_repo)
     seed_sor(temp_git_repo, workspace_store)
-    db_session.commit()
     ctx = TransitionContext(
         adapter=base.adapter,
         integrity=PlanIntegrity(base.adapter, workspace_store=workspace_store),
     )
     revision = seed_shaped_pitch(temp_git_repo, workspace_store, ctx.integrity)
-    db_session.commit()
     before = _circleai_snapshot(temp_git_repo)
 
     response = handle_propose_gate(

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from circleai.config import CircleAISettings, get_settings, load_settings
 from circleai.git_sor.adapter import GitSorAdapter
-from circleai.issues.db import session_scope
+from circleai.issues.db import current_uow_session, uow_scope
 from circleai.plan_integrity import PlanIntegrity
 from circleai.workspace.store import WorkspaceStore
 
@@ -37,17 +37,30 @@ class TransitionContext:
         return cls.from_repo(settings=settings)
 
 
+def _workspace_store_from_ambient() -> WorkspaceStore | None:
+    session = current_uow_session()
+    if session is None:
+        return None
+    return WorkspaceStore(session)
+
+
 @contextmanager
 def workspace_orient_scope(
     ctx: TransitionContext,
 ) -> Generator[WorkspaceStore | None, None, None]:
     """Yield WorkspaceStore for orient when DATABASE_URL is configured."""
     settings = get_settings()
-    if settings.database_url is not None:
-        with session_scope(settings.database_url) as session:
-            yield WorkspaceStore(session)
-    else:
+    if settings.database_url is None:
         yield None
+        return
+
+    store = _workspace_store_from_ambient()
+    if store is not None:
+        yield store
+        return
+
+    with uow_scope(settings.database_url) as session:
+        yield WorkspaceStore(session)
 
 
 @contextmanager
@@ -56,11 +69,17 @@ def workspace_integrity_scope(
 ) -> Generator[PlanIntegrity, None, None]:
     """Yield PlanIntegrity with PG working store when DATABASE_URL is configured."""
     settings = get_settings()
-    if settings.database_url is not None:
-        with session_scope(settings.database_url) as session:
-            yield PlanIntegrity(ctx.adapter, workspace_store=WorkspaceStore(session))
-    else:
+    if settings.database_url is None:
         yield ctx.integrity
+        return
+
+    store = _workspace_store_from_ambient()
+    if store is not None:
+        yield PlanIntegrity(ctx.adapter, workspace_store=store)
+        return
+
+    with uow_scope(settings.database_url) as session:
+        yield PlanIntegrity(ctx.adapter, workspace_store=WorkspaceStore(session))
 
 
 def create_context(

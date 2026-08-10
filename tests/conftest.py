@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from circleai.config import find_repo_root
 from circleai.issues.db import (
+    bind_uow_session,
     get_engine,
     get_session_factory,
     release_test_db_lease,
@@ -118,14 +119,15 @@ def db_session(migrated_database: str) -> Generator[Session, None, None]:
         )
     )
     session.commit()
-    try:
-        yield session
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
+    with bind_uow_session(session):
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
 
 
 @pytest.fixture

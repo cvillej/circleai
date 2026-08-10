@@ -790,7 +790,7 @@ flowchart LR
 
 ### RM02 — Request UoW for TransitionApi
 
-- [ ] **RM02 — Request UoW for TransitionApi**
+- [x] **RM02 — Request UoW for TransitionApi**
 
 **Goal:** One Session / one commit per MCP tool call for RepoPlan handlers; tests bind the fixture Session.
 
