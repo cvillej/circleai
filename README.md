@@ -2,7 +2,7 @@
 
 Bet-driven, HITL SDLC control plane for coding agents. Agents call a per-repo MCP server, receive a **WorkOrder**, implement or wait on human gates, and close with evidence. **RepoPlan source of record is git** under `.circleai/` — never Postgres.
 
-Normative contract: [docs/circleai-sdlc.md](docs/circleai-sdlc.md). Agent rules: [docs/agent-circleai.md](docs/agent-circleai.md).
+Normative contract: [docs/circleai-sdlc.md](docs/circleai-sdlc.md). Agent onboarding: [docs/agent-intro.md](docs/agent-intro.md). Agent rules: [docs/agent-circleai.md](docs/agent-circleai.md).
 
 ## Quick start
 
@@ -40,7 +40,7 @@ uv run circleai-mcp
 
 Full setup walkthrough: [docs/install-configure-use.md](docs/install-configure-use.md). Example Cursor config: [docs/examples/mcp.cursor.json](docs/examples/mcp.cursor.json).
 
-Agents MUST follow [docs/agent-circleai.md](docs/agent-circleai.md): `orient` before product work; never call human-only edges (`arm_dispatch`, `resolve_gate`, `issue_accept`, `issue_complete`).
+Agents MUST follow [docs/agent-intro.md](docs/agent-intro.md) and [docs/agent-circleai.md](docs/agent-circleai.md): `orient` before product work; never call human-only edges (`arm_dispatch`, `resolve_gate`, `fix_tree`, `issue_accept`, `issue_complete`).
 
 ## Git hooks
 
@@ -67,6 +67,7 @@ Issues are orthogonal to bet/slice dispatch. Agents file issues via MCP; humans 
 
 ## Docs
 
+- [docs/agent-intro.md](docs/agent-intro.md) — agent onboarding (Cursor pack, WorkOrder, apply protocol)
 - [docs/install-configure-use.md](docs/install-configure-use.md) — install, Cursor MCP, first-use walkthrough, testing research
 - [test-impl.md](test-impl.md) — phased test implementation work board (auditors, MCP journeys)
 - [docs/circleai-sdlc.md](docs/circleai-sdlc.md) — state machines, WorkOrder priority, transition catalog

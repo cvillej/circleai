@@ -1,6 +1,6 @@
 # Install, configure, and use CircleAI
 
-Operator playbook for running CircleAI with Cursor (or another MCP host). For agent rules, see [agent-circleai.md](agent-circleai.md). For normative transitions, see [circleai-sdlc.md](circleai-sdlc.md).
+Operator playbook for running CircleAI with Cursor (or another MCP host). Agent onboarding: [agent-intro.md](agent-intro.md). For agent rules, see [agent-circleai.md](agent-circleai.md). For normative transitions, see [circleai-sdlc.md](circleai-sdlc.md).
 
 ---
 
@@ -121,6 +121,38 @@ After saving MCP config, restart or reload Cursor. You should see CircleAI tools
 `orient`, `pitch_upsert`, `pitch_mark_shaped`, `backlog_upsert`, `propose_gate`, `start_slice`, `complete_slice`, `fail_fast`, `adr_list`, `adr_get`, `issue_create`, `issue_list`, `issue_get`, and human-only tools (`arm_dispatch`, `resolve_gate`, `fix_tree`, `issue_accept`, `issue_complete`).
 
 Human-only tools are registered for the human CLI path; agents must not call them successfully with `actor=agent`.
+
+---
+
+## Cursor agent pack
+
+For **Cursor agents**, copy or keep this layout in the **repo under control** (the target repo's git root, not only the CircleAI source checkout):
+
+| Asset | Path | Purpose |
+|-------|------|---------|
+| Agent intro | `docs/agent-intro.md` | Canonical onboarding (portable + Cursor section) |
+| Always-on rule | `.cursor/rules/circleai.mdc` | Tiny MUST/MUST NOT every session |
+| SOR rule | `.cursor/rules/circleai-sor.mdc` | Loads when `.circleai/**` in context |
+| Agent skill | `.cursor/skills/circleai/` | WorkOrder loop; invoke with `/circleai` |
+| Agent hooks | `.cursor/hooks.json` + `.cursor/hooks/*.py` | Deny human-only MCP tools; apply reminders |
+| Git hook | `.githooks/commit-msg` | Trailer + hygiene — `uv run circleai hooks install` |
+
+### Two hook systems
+
+| Hook | Layer | Install |
+|------|-------|---------|
+| **Git commit-msg** | Blocks bad git commits | `uv run circleai hooks install` |
+| **Cursor agent hooks** | Denies agent MCP calls / injects context | Checked into `.cursor/hooks.json` |
+
+Cursor agent hooks use `beforeMCPExecution` (deny human-only tools) and `postToolUse` / `afterMCPExecution` (apply reminders when `file_bundle` is returned). Debug via Cursor **Hooks** output channel.
+
+### Cloud Agents
+
+Cursor Cloud Agents do **not** run `beforeMCPExecution` / `afterMCPExecution` / `sessionStart` today. Project rules, skills, and git hooks still apply.
+
+### Controlled product repos
+
+Until `circleai cursor install` exists, copy `docs/agent-intro.md`, `.cursor/rules/`, `.cursor/skills/circleai/`, and `.cursor/hooks*` into each repo CircleAI controls. Point MCP `cwd` at that repo.
 
 ---
 

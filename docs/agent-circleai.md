@@ -1,5 +1,7 @@
 # CircleAI agent and host rules
 
+**Start here:** [agent-intro.md](agent-intro.md) — onboarding for Cursor and other MCP agents.
+
 Operational rules for coding agents and host pairing. Normative authority: [circleai-sdlc.md](circleai-sdlc.md).
 
 ## Before product work
@@ -108,6 +110,7 @@ Example Cursor config: [examples/mcp.cursor.json](examples/mcp.cursor.json).
 
 ## Further reading
 
+- [agent-intro.md](agent-intro.md) — first-contact agent guide (Cursor pack, WorkOrder loop, apply protocol)
 - [install-configure-use.md](install-configure-use.md) — install, configure, first use, MCP testing
 - [circleai-sdlc.md](circleai-sdlc.md) — transition tables and WorkOrder priority
 - [design/infra.md](design/infra.md) — stack and developer loop

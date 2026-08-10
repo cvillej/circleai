@@ -5,19 +5,20 @@ alwaysApply: true
 
 # CircleAI agent rules
 
-Normative SDLC: `docs/circleai-sdlc.md`. Full guide: `docs/agent-circleai.md`.
+Start here: @docs/agent-intro.md. Normative SDLC: `docs/circleai-sdlc.md`. Operational: `docs/agent-circleai.md`.
 
 ## MUST
 
 - Call `orient` before any product implementation work.
 - Follow the WorkOrder action from `orient` exactly.
 - Send `actor=agent` on mutating MCP calls; send `session_id` on session tools.
+- Apply MCP `file_bundle` bytes exactly; commit SOR when `commit_reminder` is present.
 
 ## MUST NOT
 
-- Call `arm_dispatch` or `resolve_gate` (human-only).
+- Call `arm_dispatch`, `resolve_gate`, `fix_tree`, `issue_accept`, or `issue_complete` (human-only).
 - Call `start_slice` unless WorkOrder action is `start_slice`.
-- Call `issue_accept` or `issue_complete` (human-only).
+- Hand-edit `.circleai/` outside returned `file_bundle`.
 
 ## MAY (issues)
 
@@ -27,3 +28,7 @@ Normative SDLC: `docs/circleai-sdlc.md`. Full guide: `docs/agent-circleai.md`.
 
 - RepoPlan lives in `.circleai/` (git only). Never treat Postgres as **authoritative** plan state.
 - Issues are supporting data in schema `circleai`; filing an issue does not create bet/slice state.
+
+## Cursor pack
+
+Rules, skill (`/circleai`), and agent hooks live under `.cursor/`. Git hooks: `uv run circleai hooks install`.

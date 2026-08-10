@@ -54,8 +54,14 @@ def create_mcp_server() -> MCPServer:
     mcp = MCPServer(
         name="circleai",
         instructions=(
-            "CircleAI RepoPlan control plane. Call orient before product work. "
-            "Human-only: arm_dispatch, resolve_gate, fix_tree, issue_accept, issue_complete."
+            "CircleAI RepoPlan control plane (HITL SDLC). "
+            "MUST call orient before product implementation; follow WorkOrder.action exactly. "
+            "Mutators: actor=agent; session tools need session_id. "
+            "When mutators return file_bundle, write .circleai/ paths exactly and commit SOR "
+            "when commit_reminder is present (separate from product commits). "
+            "Human-only (agents MUST NOT): arm_dispatch, resolve_gate, fix_tree, "
+            "issue_accept, issue_complete. "
+            "Full agent guide: docs/agent-intro.md"
         ),
     )
 
