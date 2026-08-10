@@ -1,7 +1,7 @@
 """Kind-specific Approval resolve effects on Pitch/Dispatch (C06).
 
 Slice leftover supersede/cut rules live in Execution (C08).
-ADR file writes are deferred until C09 (Knowledge).
+ADR registry writes are delegated to Knowledge (C09).
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 from circleai.betting.sync import assert_at_most_one_active, sync_pitch_to_bundle
 from circleai.consent.errors import ConsentGuardError
+from circleai.knowledge.service import apply_adr_resolve as knowledge_apply_adr_resolve
 from circleai.execution.leftovers import apply_cut_leftovers, apply_ship_leftovers
 from circleai.git_sor.bundle import RepoPlanBundle
 from circleai.models.approval import Approval
@@ -106,5 +107,5 @@ def apply_adr_resolve(
     approval: Approval,
     resolution: GateResolution,
 ) -> None:
-    """Update Approval only; ADR file/registry writes deferred to C09."""
-    _ = bundle, approval, resolution
+    """Delegate ADR registry writes to Knowledge after gate resolution."""
+    knowledge_apply_adr_resolve(bundle, approval=approval, resolution=resolution)

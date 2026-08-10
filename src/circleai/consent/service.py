@@ -173,6 +173,9 @@ def _validate_adr_propose(
         if not target_adr_id:
             msg = "target_adr_id is required for propose_gate(kind=adr_supersede)"
             raise ConsentGuardError(msg)
+        if target_adr_id not in bundle.plan.adrs_index and target_adr_id not in bundle.adrs:
+            msg = f"unknown adr target: {target_adr_id}"
+            raise ConsentGuardError(msg)
 
 
 def propose_gate(

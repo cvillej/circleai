@@ -516,7 +516,7 @@ flowchart LR
 
 ### C09 — Knowledge
 
-- [ ] **C09 — Knowledge**
+- [x] **C09 — Knowledge**
 
 **Goal:** ADR registry after human-approved create; planning-consult reads only.
 
@@ -820,7 +820,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C06 — Consent
 - [x] C07 — Dispatch
 - [x] C08 — Execution
-- [ ] C09 — Knowledge
+- [x] C09 — Knowledge
 - [ ] C10 — Orientation
 - [ ] C11 — TransitionApi + stdio MCP
 - [ ] C11b — Issues MCP surface

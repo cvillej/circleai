@@ -383,7 +383,7 @@ def test_adr_propose_stores_draft_no_adr_file(temp_git_repo: Path) -> None:
     assert not bundle.adrs
 
 
-def test_adr_approve_reject_leave_no_adr_file(temp_git_repo: Path) -> None:
+def test_adr_approve_writes_adr_reject_leaves_none(temp_git_repo: Path) -> None:
     integrity = _seed_sor(temp_git_repo)
     revision = integrity._load_bundle().manifest.revision
 
@@ -405,9 +405,12 @@ def test_adr_approve_reject_leave_no_adr_file(temp_git_repo: Path) -> None:
         actor=Actor.HUMAN,
     )
     assert result.ok is True
-    assert not integrity._load_bundle().adrs
+    bundle = integrity._load_bundle()
+    assert "adr-1" in bundle.adrs
+    assert bundle.adrs["adr-1"].title == "ADR title"
+    assert "adr-1" in bundle.plan.adrs_index
 
-    revision = integrity._load_bundle().manifest.revision
+    revision = bundle.manifest.revision
     propose_gate(
         integrity,
         kind=ApprovalKind.ADR_CREATE,
@@ -426,7 +429,8 @@ def test_adr_approve_reject_leave_no_adr_file(temp_git_repo: Path) -> None:
         actor=Actor.HUMAN,
     )
     assert result.ok is True
-    assert not integrity._load_bundle().adrs
+    assert "adr-2" not in integrity._load_bundle().adrs
+    assert len(integrity._load_bundle().adrs) == 1
     assert integrity._load_bundle().approvals["adr-2"].status == ApprovalStatus.REJECTED
 
 
