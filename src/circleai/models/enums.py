@@ -89,6 +89,25 @@ class FailFastSubtype(StrEnum):
     RESHAPE_ACTIVE = "reshape_active"
 
 
+class DecisionEventType(StrEnum):
+    """Closed catalog of SDLC-required decision log event types."""
+
+    PROPOSE_GATE = "propose_gate"
+    RESOLVE_GATE = "resolve_gate"
+    ARM_DISPATCH = "arm_dispatch"
+    ABANDON_CLAIM = "abandon_claim"
+    SPLIT_SLICE = "split_slice"
+    BLOCKED = "blocked"
+    UNBLOCK = "unblock"
+    REPLAN_BET = "replan_bet"
+    RESHAPE_ACTIVE = "reshape_active"
+    GAP_FILL_BACKLOG_CHANGE = "gap_fill_backlog_change"
+    PITCH_REORDER_NEXT_BET = "pitch_reorder_next_bet"
+    NO_GO_CLARIFICATION = "no_go_clarification"
+    RECLAIM = "reclaim"
+    ESCAPE_HATCH_REPAIR = "escape_hatch_repair"
+
+
 class WorkOrderAction(StrEnum):
     ORIENT_RELOAD = "orient_reload"
     RETRY_TRANSITION = "retry_transition"

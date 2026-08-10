@@ -13,6 +13,7 @@ from circleai.models.enums import Actor, DirtyReason, DirtyState, RejectionCode
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
 from circleai.models.serde import load_manifest, load_plan
 from circleai.plan_integrity.dirty import stub_work_order, transitions_blocked
+from circleai.process_memory import record_escape_hatch_repair
 
 MutateCallback: TypeAlias = Callable[[RepoPlanBundle], None]
 
@@ -188,6 +189,11 @@ class PlanIntegrity:
         bundle.plan.dirty = DirtyState.CLEAN
         bundle.plan.dirty_reason = None
         bundle.plan.recovery = None
+        record_escape_hatch_repair(
+            bundle,
+            body="Human escape-hatch repair cleared conflict state",
+            payload={"actor": actor.value},
+        )
         self._adapter.write_working_tree(bundle)
 
         if force_sor:

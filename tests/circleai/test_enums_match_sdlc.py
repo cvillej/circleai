@@ -6,6 +6,7 @@ from circleai.models.enums import (
     ApprovalKind,
     ApprovalStatus,
     BetResolution,
+    DecisionEventType,
     DirtyReason,
     DirtyState,
     DispatchState,
@@ -138,6 +139,28 @@ def test_fail_fast_subtypes_match_sdlc() -> None:
         "replan_bet",
         "reshape_active",
     }
+
+
+SDLC_DECISION_EVENT_TYPES = {
+    "propose_gate",
+    "resolve_gate",
+    "arm_dispatch",
+    "abandon_claim",
+    "split_slice",
+    "blocked",
+    "unblock",
+    "replan_bet",
+    "reshape_active",
+    "gap_fill_backlog_change",
+    "pitch_reorder_next_bet",
+    "no_go_clarification",
+    "reclaim",
+    "escape_hatch_repair",
+}
+
+
+def test_decision_event_types_match_sdlc() -> None:
+    assert {member.value for member in DecisionEventType} == SDLC_DECISION_EVENT_TYPES
 
 
 def test_rejection_codes_include_contract_minimum() -> None:

@@ -1,1 +1,41 @@
 """Append-only decision log API (C04)."""
+
+from circleai.process_memory.service import (
+    RECORD_BY_EVENT_TYPE,
+    DecisionLogError,
+    append,
+    record_abandon_claim,
+    record_arm_dispatch,
+    record_blocked,
+    record_escape_hatch_repair,
+    record_gap_fill_backlog_change,
+    record_no_go_clarification,
+    record_pitch_reorder_next_bet,
+    record_propose_gate,
+    record_reclaim,
+    record_replan_bet,
+    record_reshape_active,
+    record_resolve_gate,
+    record_split_slice,
+    record_unblock,
+)
+
+__all__ = [
+    "DecisionLogError",
+    "RECORD_BY_EVENT_TYPE",
+    "append",
+    "record_abandon_claim",
+    "record_arm_dispatch",
+    "record_blocked",
+    "record_escape_hatch_repair",
+    "record_gap_fill_backlog_change",
+    "record_no_go_clarification",
+    "record_pitch_reorder_next_bet",
+    "record_propose_gate",
+    "record_reclaim",
+    "record_replan_bet",
+    "record_reshape_active",
+    "record_resolve_gate",
+    "record_split_slice",
+    "record_unblock",
+]

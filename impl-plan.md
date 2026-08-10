@@ -363,7 +363,7 @@ flowchart LR
 
 ### C04 — ProcessMemory
 
-- [ ] **C04 — ProcessMemory**
+- [x] **C04 — ProcessMemory**
 
 **Goal:** Append-only decision log API for SDLC-required process events.
 
@@ -815,7 +815,7 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C01 — SOR schemas and models
 - [x] C02 — GitSorAdapter
 - [x] C03 — PlanIntegrity
-- [ ] C04 — ProcessMemory
+- [x] C04 — ProcessMemory
 - [ ] C05 — Betting
 - [ ] C06 — Consent
 - [ ] C07 — Dispatch
