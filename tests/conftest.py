@@ -106,3 +106,10 @@ def db_session(migrated_database: str) -> Generator[Session, None, None]:
         raise
     finally:
         session.close()
+
+
+@pytest.fixture
+def workspace_store(db_session: Session):
+    from circleai.workspace.store import WorkspaceStore
+
+    return WorkspaceStore(db_session)

@@ -29,6 +29,7 @@ from circleai.plan_integrity import PlanIntegrity
 from circleai.workspace.bundle import build_apply_envelope_fields, render_file_bundle
 from circleai.workspace.store import WorkspaceStore
 from circleai.workspace.verify import VerifyStatus, verify_pending_apply
+from sync_test_helpers import commit_readme, finish, integrity_with_store
 
 
 @pytest.fixture
@@ -224,75 +225,16 @@ def test_verify_pending_apply_fails_on_byte_tamper_t4(
     assert workspace_store.get_pending_apply(workspace.id) is not None
 
 
-def test_plan_integrity_flag_off_unchanged_without_store(temp_git_repo: Path) -> None:
-    _commit_readme(temp_git_repo)
-    integrity = PlanIntegrity(GitSorAdapter(temp_git_repo))
-
-    result = integrity.apply_soft_draft(
-        lambda bundle: bundle.plan.pitches.update(
-            {
-                "p1": Pitch(
-                    state=PitchState.INTENT,
-                    queue_position=0,
-                    problem="Draft pitch",
-                )
-            }
-        ),
-        action="test",
-    )
-
-    assert result.ok is True
-    assert result.dirty == DirtyState.DRAFT_LOCAL
-
-
-def test_plan_integrity_flag_off_ignores_pending_without_env(
-    workspace_store: WorkspaceStore,
-    temp_git_repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("CIRCLEAI_AGENT_APPLY", raising=False)
-    _commit_readme(temp_git_repo)
-    bundle = _sample_bundle(revision=0)
-    _seed_pending_apply(workspace_store, temp_git_repo, bundle)
-
-    integrity = PlanIntegrity(
-        GitSorAdapter(temp_git_repo),
-        workspace_store=workspace_store,
-    )
-    result = integrity.apply_soft_draft(
-        lambda bundle: bundle.plan.pitches.update(
-            {
-                "p2": Pitch(
-                    state=PitchState.INTENT,
-                    queue_position=1,
-                    problem="Another pitch",
-                )
-            }
-        ),
-        action="test",
-    )
-
-    assert result.ok is True
-    assert workspace_store.get_pending_apply(
-        workspace_store.get_or_create_workspace(temp_git_repo).id
-    ) is not None
-
-
 def test_plan_integrity_hook_blocks_mutator_on_failed_verify(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
-    _commit_readme(temp_git_repo)
+    commit_readme(temp_git_repo)
     bundle = _sample_bundle(revision=1)
     entries = _seed_pending_apply(workspace_store, temp_git_repo, bundle)
     _apply_entries(temp_git_repo, [entries[0]])
 
-    integrity = PlanIntegrity(
-        GitSorAdapter(temp_git_repo),
-        workspace_store=workspace_store,
-    )
+    integrity = integrity_with_store(temp_git_repo, workspace_store)
     result = integrity.apply_soft_draft(
         lambda bundle: bundle.plan.pitches.update(
             {

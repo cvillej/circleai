@@ -9,6 +9,8 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy.orm import Session
 
+from circleai.workspace.store import WorkspaceStore
+
 from circleai.betting import ReplanBetFields, pitch_upsert, replan_bet
 from circleai.dispatch import EmptyBacklogJudgment, after_complete_or_release
 from circleai.git_sor.adapter import GitSorAdapter
@@ -42,7 +44,9 @@ from circleai.transition_api.handlers import (
     handle_start_slice,
     handle_unblock,
 )
+from sync_test_helpers import rehydrate_store, write_tree_legacy
 from contract_helpers import (
+    finish as finish_handler,
     arm,
     assert_dispatch_state,
     assert_pitch_state,
@@ -78,13 +82,14 @@ def _assert_plan_consistent_after_contract(request: pytest.FixtureRequest, temp_
 )
 def test_contract_operator_confirms_bet(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     resolution: BetResolution,
     expected_pitch: PitchState,
     expected_dispatch: DispatchState,
 ) -> None:
-    context = seed_sor(temp_git_repo)
-    seed_shaped_pitch(context)
-    revision = propose_bet_gate(context)
+    context = seed_sor(temp_git_repo, workspace_store)
+    seed_shaped_pitch(context, workspace_store)
+    revision = propose_bet_gate(context, workspace_store)
 
     result = handle_resolve_gate(
         context,
@@ -93,6 +98,7 @@ def test_contract_operator_confirms_bet(
         approval_id="bet-1",
         resolution=resolution.value,
     )
+    finish_handler(context, workspace_store, result)
 
     assert result["ok"] is True
     assert_pitch_state(context, "p1", expected_pitch)
@@ -103,10 +109,11 @@ def test_contract_operator_confirms_bet(
 
 def test_contract_human_arms_agent_start_without_arm_rejected_complete_never_auto_arms(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
 ) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context)
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store)
 
     start_result = handle_start_slice(
         context,
@@ -115,10 +122,12 @@ def test_contract_human_arms_agent_start_without_arm_rejected_complete_never_aut
         slice_id="s1",
         session_id="agent-1",
     )
+    finish_handler(context, workspace_store, start_result)
     assert start_result["ok"] is False
     assert start_result["code"] == RejectionCode.GUARD_FAILED.value
 
     arm_result = handle_arm_dispatch(context, actor="human", expected_revision=revision)
+    finish_handler(context, workspace_store, arm_result)
     assert arm_result["ok"] is True
     revision = arm_result["revision"]
 
@@ -129,6 +138,7 @@ def test_contract_human_arms_agent_start_without_arm_rejected_complete_never_aut
         slice_id="s1",
         session_id="agent-1",
     )
+    finish_handler(context, workspace_store, start_result)
     assert start_result["ok"] is True
     revision = start_result["revision"]
 
@@ -141,6 +151,7 @@ def test_contract_human_arms_agent_start_without_arm_rejected_complete_never_aut
         slice_id="s1",
         session_id="agent-1",
     )
+    finish_handler(context, workspace_store, complete_result)
 
     assert complete_result["ok"] is True
     assert complete_result["work_order"]["action"] in {
@@ -162,13 +173,18 @@ def test_contract_human_arms_agent_start_without_arm_rejected_complete_never_aut
     )
 
 
-def test_contract_shape_intent_to_shaped_orient_proposes_bet_no_auto_bet(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    pitch_upsert(
-        context.integrity,
-        pitch_id="p1",
-        queue_position=0,
-        fields=full_pitch_fields(),
+def test_contract_shape_intent_to_shaped_orient_proposes_bet_no_auto_bet(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    finish_handler(
+        context,
+        workspace_store,
+        pitch_upsert(
+            context.integrity,
+            pitch_id="p1",
+            queue_position=0,
+            fields=full_pitch_fields(),
+        ),
     )
     assert_pitch_state(context, "p1", PitchState.INTENT)
 
@@ -179,7 +195,11 @@ def test_contract_shape_intent_to_shaped_orient_proposes_bet_no_auto_bet(temp_gi
     revision = context.integrity._load_bundle().manifest.revision
     from circleai.betting import pitch_mark_shaped
 
-    pitch_mark_shaped(context.integrity, pitch_id="p1", expected_revision=revision)
+    finish_handler(
+        context,
+        workspace_store,
+        pitch_mark_shaped(context.integrity, pitch_id="p1", expected_revision=revision),
+    )
     assert_pitch_state(context, "p1", PitchState.SHAPED)
     assert_dispatch_state(context, DispatchState.IDLE_NO_BET)
 
@@ -191,10 +211,11 @@ def test_contract_shape_intent_to_shaped_orient_proposes_bet_no_auto_bet(temp_gi
     assert_dispatch_state(context, DispatchState.IDLE_NO_BET)
 
 
-def test_contract_adr_propose_approve_reject_and_complete_has_no_adr_gate(temp_git_repo: Path) -> None:
-    reject_context = seed_sor(temp_git_repo)
+def test_contract_adr_propose_approve_reject_and_complete_has_no_adr_gate(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    reject_context = seed_sor(temp_git_repo, workspace_store)
     reject_revision = reject_context.integrity._load_bundle().manifest.revision
-    handle_propose_gate(
+    propose_result = handle_propose_gate(
         reject_context,
         actor="agent",
         expected_revision=reject_revision,
@@ -202,6 +223,7 @@ def test_contract_adr_propose_approve_reject_and_complete_has_no_adr_gate(temp_g
         approval_id="adr-reject",
         draft={"title": "Rejected", "decision": "No"},
     )
+    finish_handler(reject_context, workspace_store, propose_result)
     reject_revision = reject_context.integrity._load_bundle().manifest.revision
     reject_result = handle_resolve_gate(
         reject_context,
@@ -210,6 +232,7 @@ def test_contract_adr_propose_approve_reject_and_complete_has_no_adr_gate(temp_g
         approval_id="adr-reject",
         resolution=GateResolution.REJECT.value,
     )
+    finish_handler(reject_context, workspace_store, reject_result)
     assert reject_result["ok"] is True
     assert not adr_path(temp_git_repo, "adr-reject").exists()
 
@@ -225,6 +248,7 @@ def test_contract_adr_propose_approve_reject_and_complete_has_no_adr_gate(temp_g
             "decision": "Adopt Postgres for issues",
         },
     )
+    finish_handler(reject_context, workspace_store, propose_result)
     assert propose_result["ok"] is True
     revision = propose_result["revision"]
     assert not adr_path(temp_git_repo, "adr-1").exists()
@@ -236,13 +260,14 @@ def test_contract_adr_propose_approve_reject_and_complete_has_no_adr_gate(temp_g
         approval_id="adr-1",
         resolution=GateResolution.APPROVE.value,
     )
+    finish_handler(context, workspace_store, approve_result)
     assert approve_result["ok"] is True
     assert adr_path(temp_git_repo, "adr-1").exists()
 
-    revision = seed_active_pitch(reject_context)
-    seed_backlog(reject_context)
-    revision = arm(reject_context, revision)
-    revision = start(reject_context, revision)
+    revision = seed_active_pitch(reject_context, workspace_store)
+    seed_backlog(reject_context, workspace_store)
+    revision = arm(reject_context, workspace_store, revision)
+    revision = start(reject_context, workspace_store, revision)
     product_sha = product_commit(temp_git_repo, "s1")
     complete_result = handle_complete_slice(
         reject_context,
@@ -251,17 +276,20 @@ def test_contract_adr_propose_approve_reject_and_complete_has_no_adr_gate(temp_g
         slice_id="s1",
         session_id="agent-1",
     )
+    finish_handler(context, workspace_store, complete_result)
     assert complete_result["ok"] is True
     assert product_sha != git_head_sha(temp_git_repo)
 
 
-def test_contract_one_slice_handshake_separate_sor_commit_and_revision_bump(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context)
+def test_contract_one_slice_handshake_separate_sor_commit_and_revision_bump(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store)
     revision = context.integrity._load_bundle().manifest.revision
 
     arm_result = handle_arm_dispatch(context, actor="human", expected_revision=revision)
+    finish_handler(context, workspace_store, arm_result)
     assert arm_result["ok"] is True
     revision = arm_result["revision"]
 
@@ -272,6 +300,7 @@ def test_contract_one_slice_handshake_separate_sor_commit_and_revision_bump(temp
         slice_id="s1",
         session_id="agent-1",
     )
+    finish_handler(context, workspace_store, start_result)
     assert start_result["ok"] is True
     revision = start_result["revision"]
 
@@ -284,6 +313,7 @@ def test_contract_one_slice_handshake_separate_sor_commit_and_revision_bump(temp
         slice_id="s1",
         session_id="agent-1",
     )
+    finish_handler(context, workspace_store, complete_result)
 
     assert complete_result["ok"] is True
     assert context.integrity._load_bundle().plan.slices["s1"].state == SliceState.DONE
@@ -305,11 +335,12 @@ def test_contract_one_slice_handshake_separate_sor_commit_and_revision_bump(temp
 )
 def test_contract_empty_backlog_typed_outcomes(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     judgment: EmptyBacklogJudgment,
     expected_action: WorkOrderAction,
 ) -> None:
-    context = seed_sor(temp_git_repo)
-    seed_active_pitch(context)
+    context = seed_sor(temp_git_repo, workspace_store)
+    seed_active_pitch(context, workspace_store)
 
     def mutate(bundle) -> None:
         after_complete_or_release(bundle.plan, empty_judgment=judgment)
@@ -322,12 +353,13 @@ def test_contract_empty_backlog_typed_outcomes(
     assert context.integrity._load_bundle().plan.dispatch.state != DispatchState.IDLE_NO_BET
 
 
-def test_contract_fail_fast_abandon_to_open(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context)
-    revision = arm(context, revision)
-    revision = start(context, revision)
+def test_contract_fail_fast_abandon_to_open(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store)
+    revision = arm(context, workspace_store, revision)
+    revision = start(context, workspace_store, revision)
 
     abandon_result = handle_fail_fast(
         context,
@@ -338,17 +370,19 @@ def test_contract_fail_fast_abandon_to_open(temp_git_repo: Path) -> None:
         session_id="agent-1",
         abandon_outcome="open",
     )
+    finish_handler(context, workspace_store, abandon_result)
     assert abandon_result["ok"] is True
     assert context.integrity._load_bundle().plan.slices["s1"].state == SliceState.OPEN
     assert_dispatch_state(context, DispatchState.AWAIT_DISPATCH)
 
 
-def test_contract_fail_fast_split_slice(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context)
-    revision = arm(context, revision)
-    revision = start(context, revision)
+def test_contract_fail_fast_split_slice(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store)
+    revision = arm(context, workspace_store, revision)
+    revision = start(context, workspace_store, revision)
     split_result = handle_fail_fast(
         context,
         actor="agent",
@@ -361,18 +395,20 @@ def test_contract_fail_fast_split_slice(temp_git_repo: Path) -> None:
             {"slice_id": "s1b", "title": "Part B"},
         ],
     )
+    finish_handler(context, workspace_store, split_result)
     assert split_result["ok"] is True
     plan = context.integrity._load_bundle().plan
     assert plan.slices["s1"].state == SliceState.SUPERSEDED
     assert plan.backlog_order == ["s1a", "s1b"]
 
 
-def test_contract_fail_fast_blocked_and_unblock(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context)
-    revision = arm(context, revision)
-    revision = start(context, revision)
+def test_contract_fail_fast_blocked_and_unblock(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store)
+    revision = arm(context, workspace_store, revision)
+    revision = start(context, workspace_store, revision)
     blocked_result = handle_fail_fast(
         context,
         actor="agent",
@@ -382,6 +418,7 @@ def test_contract_fail_fast_blocked_and_unblock(temp_git_repo: Path) -> None:
         session_id="agent-1",
         blocked_reason="waiting on API",
     )
+    finish_handler(context, workspace_store, blocked_result)
     assert blocked_result["ok"] is True
     revision = context.integrity._load_bundle().manifest.revision
     assert context.integrity._load_bundle().plan.slices["s1"].state == SliceState.BLOCKED
@@ -392,14 +429,16 @@ def test_contract_fail_fast_blocked_and_unblock(temp_git_repo: Path) -> None:
         expected_revision=revision,
         slice_id="s1",
     )
+    finish_handler(context, workspace_store, unblock_result)
     assert unblock_result["ok"] is True
     assert context.integrity._load_bundle().plan.slices["s1"].state == SliceState.OPEN
 
 
-def test_contract_replan_bet_supersedes_unfinished_completed_immutable(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context, ["s1", "s2"])
+def test_contract_replan_bet_supersedes_unfinished_completed_immutable(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store, ["s1", "s2"])
 
     def mark_done(bundle) -> None:
         bundle.plan.slices["s2"] = SliceRecord(
@@ -425,11 +464,13 @@ def test_contract_replan_bet_supersedes_unfinished_completed_immutable(temp_git_
     assert_dispatch_state(context, DispatchState.AWAIT_DISPATCH)
 
 
-def test_contract_idle_no_bet_rejects_arm_start_and_hook_rejects_non_hygiene(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
+def test_contract_idle_no_bet_rejects_arm_start_and_hook_rejects_non_hygiene(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
     revision = context.integrity._load_bundle().manifest.revision
 
     arm_result = handle_arm_dispatch(context, actor="human", expected_revision=revision)
+    finish_handler(context, workspace_store, arm_result)
     assert arm_result["ok"] is False
 
     start_result = handle_start_slice(
@@ -439,6 +480,7 @@ def test_contract_idle_no_bet_rejects_arm_start_and_hook_rejects_non_hygiene(tem
         slice_id="s1",
         session_id="agent-1",
     )
+    finish_handler(context, workspace_store, start_result)
     assert start_result["ok"] is False
 
     hook_result = validate_commit_policy(
@@ -459,10 +501,11 @@ def test_contract_idle_no_bet_rejects_arm_start_and_hook_rejects_non_hygiene(tem
 )
 def test_contract_dirty_recovery_work_orders(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     dirty_reason: DirtyReason,
     expected_action: WorkOrderAction,
 ) -> None:
-    context = seed_sor(temp_git_repo)
+    context = seed_sor(temp_git_repo, workspace_store)
 
     if dirty_reason == DirtyReason.STALE_REVISION:
         result = context.integrity.run_durable_mutator(
@@ -493,9 +536,10 @@ def test_contract_dirty_recovery_work_orders(
         assert orient_result["work_order"]["action"] == expected_action.value
 
 
-def test_contract_blocking_approval_wait_and_ship_close_bet(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_shaped_pitch(context)
+def test_contract_blocking_approval_wait_and_ship_close_bet(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_shaped_pitch(context, workspace_store)
     propose_result = handle_propose_gate(
         context,
         actor="agent",
@@ -504,6 +548,7 @@ def test_contract_blocking_approval_wait_and_ship_close_bet(temp_git_repo: Path)
         approval_id="bet-1",
         target_pitch_id="p1",
     )
+    finish_handler(context, workspace_store, propose_result)
     assert propose_result["ok"] is True
 
     wait_result = handle_orient(context)
@@ -517,10 +562,12 @@ def test_contract_blocking_approval_wait_and_ship_close_bet(temp_git_repo: Path)
         approval_id="bet-1",
         resolution=BetResolution.APPROVE.value,
     )
+    finish_handler(context, workspace_store, bet_resolve)
     assert bet_resolve["ok"] is True
-    seed_backlog(context)
+    seed_backlog(context, workspace_store)
     revision = context.integrity._load_bundle().manifest.revision
     arm_result = handle_arm_dispatch(context, actor="human", expected_revision=revision)
+    finish_handler(context, workspace_store, arm_result)
     assert arm_result["ok"] is True
     revision = arm_result["revision"]
 
@@ -532,10 +579,12 @@ def test_contract_blocking_approval_wait_and_ship_close_bet(temp_git_repo: Path)
         approval_id="ship-1",
         target_pitch_id="p1",
     )
+    finish_handler(context, workspace_store, ship_propose)
     assert ship_propose["ok"] is True
     revision = ship_propose["revision"]
 
     arm_blocked = handle_arm_dispatch(context, actor="human", expected_revision=revision)
+    finish_handler(context, workspace_store, arm_blocked)
     assert arm_blocked["ok"] is False
 
     ship_resolve = handle_resolve_gate(
@@ -545,13 +594,15 @@ def test_contract_blocking_approval_wait_and_ship_close_bet(temp_git_repo: Path)
         approval_id="ship-1",
         resolution=GateResolution.APPROVE.value,
     )
+    finish_handler(context, workspace_store, ship_resolve)
     assert ship_resolve["ok"] is True
     assert_dispatch_state(context, DispatchState.IDLE_NO_BET)
 
 
-def test_contract_cut_close_bet(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
+def test_contract_cut_close_bet(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
     cut_propose = handle_propose_gate(
         context,
         actor="agent",
@@ -560,6 +611,7 @@ def test_contract_cut_close_bet(temp_git_repo: Path) -> None:
         approval_id="cut-1",
         target_pitch_id="p1",
     )
+    finish_handler(context, workspace_store, cut_propose)
     assert cut_propose["ok"] is True
     revision = cut_propose["revision"]
     cut_resolve = handle_resolve_gate(
@@ -569,16 +621,18 @@ def test_contract_cut_close_bet(temp_git_repo: Path) -> None:
         approval_id="cut-1",
         resolution=GateResolution.APPROVE.value,
     )
+    finish_handler(context, workspace_store, cut_resolve)
     assert cut_resolve["ok"] is True
     assert_dispatch_state(context, DispatchState.IDLE_NO_BET)
 
 
-def test_contract_expired_lease_reclaim_or_abandon_without_rearm(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context)
-    revision = arm(context, revision)
-    start(context, revision)
+def test_contract_expired_lease_reclaim_or_abandon_without_rearm(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store)
+    revision = arm(context, workspace_store, revision)
+    start(context, workspace_store, revision)
 
     expired_at = datetime.now(tz=UTC) - timedelta(seconds=1)
     claimed_at = datetime.now(tz=UTC) - timedelta(hours=5)
@@ -604,6 +658,7 @@ def test_contract_expired_lease_reclaim_or_abandon_without_rearm(temp_git_repo: 
         slice_id="s1",
         session_id="agent-2",
     )
+    finish_handler(context, workspace_store, reclaim_result)
     assert reclaim_result["ok"] is True
     assert context.integrity._load_bundle().plan.slices["s1"].state == SliceState.CLAIMED
     assert context.integrity._load_bundle().plan.session_claim.holder == "agent-2"
@@ -611,10 +666,11 @@ def test_contract_expired_lease_reclaim_or_abandon_without_rearm(temp_git_repo: 
     assert context.integrity._load_bundle().plan.dispatch.armed_slice_id is None
 
 
-def test_contract_ship_leftovers_superseded(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context, ["s1", "s2"])
+def test_contract_ship_leftovers_superseded(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store, ["s1", "s2"])
     ship_propose = handle_propose_gate(
         context,
         actor="agent",
@@ -623,6 +679,7 @@ def test_contract_ship_leftovers_superseded(temp_git_repo: Path) -> None:
         approval_id="ship-1",
         target_pitch_id="p1",
     )
+    finish_handler(context, workspace_store, ship_propose)
     revision = ship_propose["revision"]
     ship_resolve = handle_resolve_gate(
         context,
@@ -631,16 +688,18 @@ def test_contract_ship_leftovers_superseded(temp_git_repo: Path) -> None:
         approval_id="ship-1",
         resolution=GateResolution.APPROVE.value,
     )
+    finish_handler(context, workspace_store, ship_resolve)
     assert ship_resolve["ok"] is True
     ship_plan = context.integrity._load_bundle().plan
     assert ship_plan.slices["s1"].state == SliceState.SUPERSEDED
     assert ship_plan.slices["s2"].state == SliceState.SUPERSEDED
 
 
-def test_contract_cut_leftovers_mark_unfinished(temp_git_repo: Path) -> None:
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context, ["s1", "s2"])
+def test_contract_cut_leftovers_mark_unfinished(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store, ["s1", "s2"])
 
     def mark_done(bundle) -> None:
         bundle.plan.slices["s2"] = SliceRecord(
@@ -659,6 +718,7 @@ def test_contract_cut_leftovers_mark_unfinished(temp_git_repo: Path) -> None:
         approval_id="cut-1",
         target_pitch_id="p1",
     )
+    finish_handler(context, workspace_store, cut_propose)
     revision = cut_propose["revision"]
     cut_resolve = handle_resolve_gate(
         context,
@@ -667,6 +727,7 @@ def test_contract_cut_leftovers_mark_unfinished(temp_git_repo: Path) -> None:
         approval_id="cut-1",
         resolution=GateResolution.APPROVE.value,
     )
+    finish_handler(context, workspace_store, cut_resolve)
     assert cut_resolve["ok"] is True
     cut_plan = context.integrity._load_bundle().plan
     assert cut_plan.slices["s1"].state == SliceState.CUT
@@ -676,10 +737,11 @@ def test_contract_cut_leftovers_mark_unfinished(temp_git_repo: Path) -> None:
 @pytest.mark.parametrize("issue_type", ["bug", "change", "feature"])
 def test_contract_issues_lifecycle_and_repo_plan_isolation(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     db_session: Session,
     issue_type: str,
 ) -> None:
-    context = seed_sor(temp_git_repo)
+    context = seed_sor(temp_git_repo, workspace_store)
     bundle_before = GitSorAdapter(temp_git_repo).load()
     revision_before = bundle_before.manifest.revision
     plan_snapshot_before = bundle_before.plan.model_dump()
@@ -741,14 +803,16 @@ def test_contract_issues_lifecycle_and_repo_plan_isolation(
 
 
 @pytest.mark.no_plan_audit
-def test_contract_plan_auditor_catches_broken_post_condition(temp_git_repo: Path) -> None:
+def test_contract_plan_auditor_catches_broken_post_condition(temp_git_repo: Path,
+    workspace_store: WorkspaceStore) -> None:
     """Negative proof: end-state audit fixture path rejects corrupted SOR."""
-    context = seed_sor(temp_git_repo)
-    seed_active_pitch(context)
+    context = seed_sor(temp_git_repo, workspace_store)
+    seed_active_pitch(context, workspace_store)
 
     bundle = GitSorAdapter(temp_git_repo).load()
     bundle.manifest.revision = -1
-    GitSorAdapter(temp_git_repo).write_working_tree(bundle)
+    write_tree_legacy(temp_git_repo, bundle)
+    rehydrate_store(temp_git_repo, workspace_store)
 
     with pytest.raises(AssertionError, match="revision_non_negative"):
         PlanAuditor(temp_git_repo).assert_clean()

@@ -23,10 +23,9 @@ def workspace_store(db_session: Session) -> WorkspaceStore:
 
 def test_mcp_pitch_upsert_returns_sync_fields_on_wire(
     temp_git_repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    workspace_store: WorkspaceStore,
 ) -> None:
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
-    seed_sor(temp_git_repo)
+    seed_sor(temp_git_repo, workspace_store)
 
     async def run() -> None:
         async with ScriptedMcpClient(temp_git_repo) as client:
@@ -55,10 +54,9 @@ def test_mcp_pitch_upsert_returns_sync_fields_on_wire(
 
 def test_mcp_propose_gate_returns_durable_sync_fields_on_wire(
     temp_git_repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    workspace_store: WorkspaceStore,
 ) -> None:
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
-    context = seed_sor(temp_git_repo)
+    seed_sor(temp_git_repo, workspace_store)
 
     async def run() -> None:
         async with ScriptedMcpClient(temp_git_repo) as client:
@@ -100,10 +98,9 @@ def test_mcp_propose_gate_returns_durable_sync_fields_on_wire(
 
 def test_mcp_issue_tools_omit_file_bundle(
     temp_git_repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    workspace_store: WorkspaceStore,
 ) -> None:
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
-    seed_sor(temp_git_repo)
+    seed_sor(temp_git_repo, workspace_store)
 
     async def run() -> None:
         async with ScriptedMcpClient(temp_git_repo) as client:

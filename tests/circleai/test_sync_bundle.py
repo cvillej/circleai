@@ -23,6 +23,7 @@ from circleai.models.plan import Pitch
 from circleai.models.sync import ApplyMode, FileBundleEntry
 from circleai.workspace.bundle import build_apply_envelope_fields, render_file_bundle
 from circleai.workspace.checksums import compute_bundle_hash, sha256_file_content
+from sync_test_helpers import write_tree_legacy
 
 
 def _empty_bundle(*, revision: int = 0) -> RepoPlanBundle:
@@ -109,7 +110,7 @@ def _assert_render_matches_write_working_tree(
 ) -> None:
     adapter = GitSorAdapter(repo)
     write_bundle = bundle_factory(revision=revision)
-    adapter.write_working_tree(write_bundle)
+    write_tree_legacy(repo, write_bundle)
     tree_files = _tree_files(repo)
 
     render_bundle = bundle_factory(revision=revision)

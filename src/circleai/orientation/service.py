@@ -31,7 +31,7 @@ from circleai.models.envelopes import SuccessEnvelope
 from circleai.models.plan import Plan, SessionClaim
 from circleai.models.work_order import WorkOrder
 from circleai.plan_integrity.dirty import stub_work_order
-from circleai.workspace.verify import VerifyStatus, agent_apply_enabled, verify_pending_apply
+from circleai.workspace.verify import VerifyStatus, verify_pending_apply
 
 if TYPE_CHECKING:
     from circleai.workspace.models import PendingApply
@@ -423,7 +423,7 @@ def orient(
     pending = None
     verify_outcome = None
 
-    if workspace_store is not None and agent_apply_enabled():
+    if workspace_store is not None:
         verify_outcome = verify_pending_apply(adapter.root, workspace_store)
         pending = _get_pending_apply(workspace_store, adapter.root)
 
@@ -432,7 +432,6 @@ def orient(
 
     if (
         workspace_store is not None
-        and agent_apply_enabled()
         and verify_outcome is not None
         and verify_outcome.status == VerifyStatus.FAILED
     ):
@@ -445,7 +444,6 @@ def orient(
     uncommitted_sor = False
     if (
         workspace_store is not None
-        and agent_apply_enabled()
         and pending is None
         and plan.dirty == DirtyState.CLEAN
     ):

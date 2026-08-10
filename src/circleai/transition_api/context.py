@@ -12,7 +12,6 @@ from circleai.git_sor.adapter import GitSorAdapter
 from circleai.issues.db import session_scope
 from circleai.plan_integrity import PlanIntegrity
 from circleai.workspace.store import WorkspaceStore
-from circleai.workspace.verify import agent_apply_enabled
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,9 +41,9 @@ class TransitionContext:
 def workspace_orient_scope(
     ctx: TransitionContext,
 ) -> Generator[WorkspaceStore | None, None, None]:
-    """Yield WorkspaceStore for orient when agent-apply and DB are configured."""
+    """Yield WorkspaceStore for orient when DATABASE_URL is configured."""
     settings = get_settings()
-    if agent_apply_enabled() and settings.database_url is not None:
+    if settings.database_url is not None:
         with session_scope(settings.database_url) as session:
             yield WorkspaceStore(session)
     else:
@@ -55,9 +54,9 @@ def workspace_orient_scope(
 def workspace_integrity_scope(
     ctx: TransitionContext,
 ) -> Generator[PlanIntegrity, None, None]:
-    """Yield PlanIntegrity with PG working store when agent-apply and DB are configured."""
+    """Yield PlanIntegrity with PG working store when DATABASE_URL is configured."""
     settings = get_settings()
-    if agent_apply_enabled() and settings.database_url is not None:
+    if settings.database_url is not None:
         with session_scope(settings.database_url) as session:
             yield PlanIntegrity(ctx.adapter, workspace_store=WorkspaceStore(session))
     else:

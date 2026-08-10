@@ -14,16 +14,18 @@ from circleai.git_sor.adapter import GitSorAdapter
 from circleai.models.enums import DispatchState, PitchState, SliceState
 from circleai.plan_audit import EvidenceAuditor, PlanAuditor
 
+from circleai.workspace.store import WorkspaceStore
 from contract_helpers import full_pitch_fields, git_head_sha, product_commit, seed_sor
+from sync_test_helpers import rehydrate_store, write_tree_legacy
 from journey_helpers.agent_apply import finish_mutator_result
 from journey_helpers.scripted_mcp_client import ScriptedMcpClient
 
 SLICE_IDS = ("s1", "s2", "s3")
 
 
-async def _run_golden_path_ship(repo: Path) -> tuple[int, int]:
+async def _run_golden_path_ship(repo: Path, store: WorkspaceStore) -> tuple[int, int]:
     """Drive full ship journey via MCP; return (start_revision, end_revision)."""
-    seed_sor(repo)
+    seed_sor(repo, store)
 
     async with ScriptedMcpClient(repo) as client:
         orient0 = ScriptedMcpClient.assert_ok(await client.orient())
@@ -122,11 +124,12 @@ async def _run_golden_path_ship(repo: Path) -> tuple[int, int]:
 
 def test_journey_golden_path_ship(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
-    start_revision, end_revision = asyncio.run(_run_golden_path_ship(temp_git_repo))
+    start_revision, end_revision = asyncio.run(
+        _run_golden_path_ship(temp_git_repo, workspace_store)
+    )
 
     assert end_revision > start_revision
 
@@ -143,11 +146,10 @@ def test_journey_golden_path_ship(
 
 def test_journey_wrong_trailer_fails_evidence_audit(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
     db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
-    asyncio.run(_run_golden_path_ship(temp_git_repo))
+    asyncio.run(_run_golden_path_ship(temp_git_repo, workspace_store))
     bundle = GitSorAdapter(temp_git_repo).load()
 
     src = temp_git_repo / "src"
@@ -163,7 +165,8 @@ def test_journey_wrong_trailer_fails_evidence_audit(
     wrong_sha = git_head_sha(temp_git_repo)
 
     bundle.plan.slices["s2"].evidence_sha = wrong_sha
-    GitSorAdapter(temp_git_repo).write_working_tree(bundle)
+    write_tree_legacy(temp_git_repo, bundle)
+    rehydrate_store(temp_git_repo, workspace_store)
 
     report = EvidenceAuditor(temp_git_repo, bundle.plan, bundle.manifest).audit()
     assert not report.ok

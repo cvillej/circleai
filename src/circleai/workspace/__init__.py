@@ -25,7 +25,6 @@ from circleai.workspace.store import WorkspaceStore, normalize_repo_root
 from circleai.workspace.verify import (
     VerifyOutcome,
     VerifyStatus,
-    agent_apply_enabled,
     verify_pending_apply,
 )
 
@@ -40,7 +39,6 @@ __all__ = [
     "VerifyOutcome",
     "VerifyResult",
     "VerifyStatus",
-    "agent_apply_enabled",
     "verify_pending_apply",
     "WorkingDocument",
     "WorkingManifest",

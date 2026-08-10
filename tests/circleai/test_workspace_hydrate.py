@@ -21,6 +21,7 @@ from circleai.models.enums import DirtyState
 from circleai.models.plan import Pitch
 from circleai.workspace.checksums import sha256_file_content
 from circleai.workspace.store import WorkspaceStore
+from sync_test_helpers import write_tree_legacy
 
 
 @pytest.fixture
@@ -67,7 +68,7 @@ def _sample_bundle(*, revision: int = 0) -> RepoPlanBundle:
 
 def _write_sample_tree(repo: Path, *, revision: int = 0) -> RepoPlanBundle:
     bundle = _sample_bundle(revision=revision)
-    GitSorAdapter(repo).write_working_tree(bundle)
+    write_tree_legacy(repo, bundle)
     return bundle
 
 

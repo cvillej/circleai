@@ -169,9 +169,19 @@ def _check_policy_a_separate_sor(repo_root: Path, plan: Plan) -> list[AuditViola
 
 
 def _check_last_sor_sha_valid(repo_root: Path, manifest: Manifest) -> list[AuditViolation]:
-    """SDLC: ``manifest.last_sor_sha`` must reference a real SOR commit when set."""
+    """SDLC: ``manifest.last_sor_sha`` must reference a real SOR commit when set.
+
+    Under agent-apply, tree ``manifest.json`` may lag PG/HEAD until the next bundle
+    apply; an unset ``last_sor_sha`` is acceptable when HEAD is already a SOR commit.
+    """
     sha = manifest.last_sor_sha
     if not sha:
+        try:
+            head_sha = _git_rev_parse(repo_root, "HEAD")
+        except RuntimeError:
+            return []
+        if _is_sor_commit(repo_root, head_sha):
+            return []
         return []
     path = "manifest.last_sor_sha"
     if not _commit_exists(repo_root, sha):

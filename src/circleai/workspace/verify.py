@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -32,11 +31,6 @@ class VerifyOutcome:
     dirty: DirtyState | None = None
     dirty_reason: DirtyReason | None = None
     recovery: dict | None = None
-
-
-def agent_apply_enabled() -> bool:
-    """Return True when agent-apply verify hook is enabled."""
-    return os.environ.get("CIRCLEAI_AGENT_APPLY") == "1"
 
 
 def _files_to_entries(files: list[dict]) -> list[FileBundleEntry]:

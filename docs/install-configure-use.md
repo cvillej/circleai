@@ -106,14 +106,13 @@ If CircleAI is installed in a different checkout than the target repo, point `co
 | `CIRCLEAI_REPO_ROOT` | Override git toplevel when process cwd is not the target repo |
 | `CIRCLEAI_GIT_COMMITTER_NAME` / `CIRCLEAI_GIT_COMMITTER_EMAIL` | Identity for `circleai:` SOR commits (defaults: `CircleAI` / `circleai@local`) |
 | `CIRCLEAI_LEASE_TTL_SECONDS` | SessionClaim TTL (default 4h) |
-| `DATABASE_URL` | Postgres for issues and the MCP working store (non-authoritative cache) |
-| `CIRCLEAI_AGENT_APPLY` | When `1`, mutators return `file_bundle` for host/agent apply instead of MCP tree writes (requires `DATABASE_URL`; dual-run until S11 cutover) |
+| `DATABASE_URL` | Postgres for issues and the MCP working store (non-authoritative cache); required for agent-apply |
 
 `actor` and `session_id` are **not** env vars — the host passes them on each MCP tool call.
 
 ### 3. Agent apply protocol
 
-When `CIRCLEAI_AGENT_APPLY=1`, durable and soft-draft mutators return a **`file_bundle`** in the MCP/CLI response: repo-relative paths under `.circleai/`, exact UTF-8 content, and per-file `sha256`. The calling host or agent must:
+When `DATABASE_URL` is configured, durable and soft-draft mutators always return a **`file_bundle`** in the MCP/CLI response: repo-relative paths under `.circleai/`, exact UTF-8 content, and per-file `sha256`. The calling host or agent must:
 
 1. **Write exact bytes** to the repo working tree (no hand-edits outside the bundle).
 2. **Commit SOR** when `commit_reminder` is present (durable transitions): `git add .circleai && git commit -m "<suggested_commit_message>"`.

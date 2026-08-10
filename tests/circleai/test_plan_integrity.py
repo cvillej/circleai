@@ -4,47 +4,40 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from unittest.mock import patch
 
-from circleai.git_sor import GitSorAdapter, SorCommitError
+import pytest
+from sqlalchemy.orm import Session
+
+from circleai.git_sor import GitSorAdapter
+from circleai.git_sor.paths import pitch_path
 from circleai.models import Actor, DirtyReason, DirtyState, RejectionCode, WorkOrderAction
 from circleai.models.enums import PitchState
 from circleai.models.plan import Pitch
+from circleai.models.sync import ApplyMode
 from circleai.plan_integrity import PlanIntegrity
+from circleai.workspace.store import WorkspaceStore
+from circleai.workspace.verify import VerifyStatus, verify_pending_apply
+from sync_test_helpers import (
+    apply_envelope,
+    finish_envelope,
+    integrity_with_store,
+    seed_sor,
+    write_tree_legacy,
+)
 
 
-def _commit_readme(repo: Path) -> None:
-    readme = repo / "README.md"
-    readme.write_text("# test\n", encoding="utf-8")
-    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(
-        ["git", "commit", "-m", "init"],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-    )
+def _integrity(repo: Path, store: WorkspaceStore) -> PlanIntegrity:
+    return integrity_with_store(repo, store)
 
 
-def _integrity(repo: Path) -> PlanIntegrity:
-    return PlanIntegrity(GitSorAdapter(repo_root=repo))
+def test_soft_draft_sets_draft_local_without_revision_bump(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    from sync_test_helpers import commit_readme
 
-
-def _seed_sor(repo: Path, *, revision: int = 0) -> PlanIntegrity:
-    _commit_readme(repo)
-    integrity = _integrity(repo)
-    result = integrity.run_durable_mutator(
-        action="seed",
-        expected_revision=revision,
-        mutate=lambda bundle: None,
-    )
-    assert result.ok is True
-    assert result.revision == revision + 1
-    return integrity
-
-
-def test_soft_draft_sets_draft_local_without_revision_bump(temp_git_repo: Path) -> None:
-    _commit_readme(temp_git_repo)
-    integrity = _integrity(temp_git_repo)
+    commit_readme(temp_git_repo)
+    integrity = _integrity(temp_git_repo, workspace_store)
 
     result = integrity.apply_soft_draft(
         lambda bundle: bundle.plan.pitches.update(
@@ -62,6 +55,9 @@ def test_soft_draft_sets_draft_local_without_revision_bump(temp_git_repo: Path) 
     assert result.ok is True
     assert result.dirty == DirtyState.DRAFT_LOCAL
     assert result.revision == 0
+    assert result.file_bundle is not None
+
+    finish_envelope(temp_git_repo, workspace_store, result)
 
     reloaded = integrity._load_bundle()
     assert reloaded.plan.dirty == DirtyState.DRAFT_LOCAL
@@ -69,8 +65,11 @@ def test_soft_draft_sets_draft_local_without_revision_bump(temp_git_repo: Path) 
     assert "p1" in reloaded.plan.pitches
 
 
-def test_durable_mutator_advances_revision_and_commits(temp_git_repo: Path) -> None:
-    integrity = _seed_sor(temp_git_repo)
+def test_durable_mutator_advances_revision_and_commits(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
 
     result = integrity.run_durable_mutator(
         action="pitch_upsert",
@@ -81,6 +80,9 @@ def test_durable_mutator_advances_revision_and_commits(temp_git_repo: Path) -> N
     assert result.ok is True
     assert result.revision == 2
     assert result.dirty == DirtyState.CLEAN
+    assert result.apply_mode == ApplyMode.DURABLE_TRANSITION
+
+    finish_envelope(temp_git_repo, workspace_store, result)
 
     reloaded = integrity._load_bundle()
     assert reloaded.manifest.revision == 2
@@ -97,8 +99,11 @@ def test_durable_mutator_advances_revision_and_commits(temp_git_repo: Path) -> N
     assert "circleai: pitch_upsert [2]" in log.stdout
 
 
-def test_stale_revision_sets_conflict_and_orient_reload(temp_git_repo: Path) -> None:
-    integrity = _seed_sor(temp_git_repo)
+def test_stale_revision_sets_conflict_and_orient_reload(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
 
     result = integrity.run_durable_mutator(
         action="noop",
@@ -118,8 +123,11 @@ def test_stale_revision_sets_conflict_and_orient_reload(temp_git_repo: Path) -> 
     assert reloaded.manifest.revision == 1
 
 
-def test_merge_conflict_sets_fix_tree_work_order(temp_git_repo: Path) -> None:
-    integrity = _seed_sor(temp_git_repo)
+def test_merge_conflict_sets_fix_tree_work_order(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
     conflict_file = temp_git_repo / ".circleai" / "pitches" / "conflict.md"
     conflict_file.parent.mkdir(parents=True, exist_ok=True)
     conflict_file.write_text(
@@ -141,39 +149,45 @@ def test_merge_conflict_sets_fix_tree_work_order(temp_git_repo: Path) -> None:
     assert result.work_order.action == WorkOrderAction.FIX_TREE
 
 
-def test_sor_commit_failure_leaves_transition_pending(temp_git_repo: Path) -> None:
-    integrity = _seed_sor(temp_git_repo)
+def test_mutator_callback_failure_leaves_transition_pending(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
 
-    with patch.object(
-        integrity._adapter,
-        "sor_commit",
-        side_effect=SorCommitError("simulated failure"),
-    ):
-        result = integrity.run_durable_mutator(
-            action="fail",
-            expected_revision=1,
-            mutate=lambda bundle: bundle.plan.pitch_queue.append("pending"),
-        )
+    def _fail(_bundle: RepoPlanBundle) -> None:
+        raise RuntimeError("simulated failure")
+
+    result = integrity.run_durable_mutator(
+        action="fail",
+        expected_revision=1,
+        mutate=_fail,
+    )
 
     assert result.ok is False
-    assert result.code == RejectionCode.SOR_COMMIT_FAILED
+    assert result.code == RejectionCode.GUARD_FAILED
     assert result.dirty == DirtyState.TRANSITION_PENDING
     assert result.dirty_reason == DirtyReason.TRANSITION_FAILED
     assert result.work_order is not None
     assert result.work_order.action == WorkOrderAction.RETRY_TRANSITION
     assert result.revision == 1
 
-    reloaded = integrity._load_bundle()
-    assert reloaded.plan.dirty == DirtyState.TRANSITION_PENDING
-    assert reloaded.manifest.revision == 1
+    pending = workspace_store.get_pending_apply(
+        workspace_store.get_or_create_workspace(temp_git_repo).id
+    )
+    assert pending is not None
 
 
-def test_transition_pending_blocks_new_durable_begin(temp_git_repo: Path) -> None:
-    integrity = _seed_sor(temp_git_repo)
+def test_transition_pending_blocks_new_durable_begin(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
     bundle = integrity._load_bundle()
     bundle.plan.dirty = DirtyState.TRANSITION_PENDING
     bundle.plan.dirty_reason = DirtyReason.TRANSITION_FAILED
-    integrity._adapter.write_working_tree(bundle)
+    write_tree_legacy(temp_git_repo, bundle)
+    workspace_store.rehydrate_from_repo(temp_git_repo)
 
     result = integrity.run_durable_mutator(
         action="blocked",
@@ -185,11 +199,15 @@ def test_transition_pending_blocks_new_durable_begin(temp_git_repo: Path) -> Non
     assert result.code == RejectionCode.GUARD_FAILED
 
 
-def test_draft_local_does_not_block_durable_mutator(temp_git_repo: Path) -> None:
-    integrity = _seed_sor(temp_git_repo)
+def test_draft_local_does_not_block_durable_mutator(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
     bundle = integrity._load_bundle()
     bundle.plan.dirty = DirtyState.DRAFT_LOCAL
-    integrity._adapter.write_working_tree(bundle)
+    write_tree_legacy(temp_git_repo, bundle)
+    workspace_store.rehydrate_from_repo(temp_git_repo)
 
     result = integrity.run_durable_mutator(
         action="commit_draft",
@@ -198,12 +216,16 @@ def test_draft_local_does_not_block_durable_mutator(temp_git_repo: Path) -> None
     )
 
     assert result.ok is True
+    finish_envelope(temp_git_repo, workspace_store, result)
     assert result.revision == 2
     assert result.dirty == DirtyState.CLEAN
 
 
-def test_retry_allows_transition_pending_to_complete(temp_git_repo: Path) -> None:
-    integrity = _seed_sor(temp_git_repo)
+def test_retry_allows_transition_pending_to_complete(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
     bundle = integrity._load_bundle()
     bundle.plan.dirty = DirtyState.TRANSITION_PENDING
     bundle.plan.dirty_reason = DirtyReason.TRANSITION_FAILED
@@ -213,7 +235,8 @@ def test_retry_allows_transition_pending_to_complete(temp_git_repo: Path) -> Non
         "steps": ["retry"],
     }
     bundle.plan.pitch_queue = ["pending"]
-    integrity._adapter.write_working_tree(bundle)
+    write_tree_legacy(temp_git_repo, bundle)
+    workspace_store.rehydrate_from_repo(temp_git_repo)
 
     result = integrity.run_durable_mutator(
         action="retry",
@@ -223,16 +246,21 @@ def test_retry_allows_transition_pending_to_complete(temp_git_repo: Path) -> Non
     )
 
     assert result.ok is True
+    finish_envelope(temp_git_repo, workspace_store, result)
     assert result.revision == 2
     assert result.dirty == DirtyState.CLEAN
 
 
-def test_fix_tree_rejects_agent(temp_git_repo: Path) -> None:
-    integrity = _seed_sor(temp_git_repo)
+def test_fix_tree_rejects_agent(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
     bundle = integrity._load_bundle()
     bundle.plan.dirty = DirtyState.CONFLICT
     bundle.plan.dirty_reason = DirtyReason.MERGE_CONFLICT
-    integrity._adapter.write_working_tree(bundle)
+    write_tree_legacy(temp_git_repo, bundle)
+    workspace_store.rehydrate_from_repo(temp_git_repo)
 
     result = integrity.fix_tree(actor=Actor.AGENT)
 
@@ -240,12 +268,16 @@ def test_fix_tree_rejects_agent(temp_git_repo: Path) -> None:
     assert result.code == RejectionCode.ILLEGAL_ACTOR
 
 
-def test_fix_tree_human_clears_conflict_and_commits(temp_git_repo: Path) -> None:
-    integrity = _seed_sor(temp_git_repo)
+def test_fix_tree_human_clears_conflict_and_commits(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
     bundle = integrity._load_bundle()
     bundle.plan.dirty = DirtyState.CONFLICT
     bundle.plan.dirty_reason = DirtyReason.MERGE_CONFLICT
-    integrity._adapter.write_working_tree(bundle)
+    write_tree_legacy(temp_git_repo, bundle)
+    workspace_store.rehydrate_from_repo(temp_git_repo)
 
     result = integrity.fix_tree(actor=Actor.HUMAN)
 
@@ -256,3 +288,38 @@ def test_fix_tree_human_clears_conflict_and_commits(temp_git_repo: Path) -> None
     reloaded = integrity._load_bundle()
     assert reloaded.plan.dirty == DirtyState.CLEAN
     assert reloaded.manifest.revision == 2
+
+
+def test_apply_failed_blocks_mutator_until_fixed(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+) -> None:
+    integrity = seed_sor(temp_git_repo, workspace_store)
+    result = integrity.apply_soft_draft(
+        lambda bundle: bundle.plan.pitches.update(
+            {
+                "p1": Pitch(
+                    state=PitchState.INTENT,
+                    queue_position=0,
+                    problem="Draft pitch",
+                )
+            }
+        ),
+        action="test",
+    )
+    assert result.ok is True
+    # Apply only manifest, skip plan.json
+    assert result.file_bundle is not None
+    manifest_only = [entry for entry in result.file_bundle if entry.path.endswith("manifest.json")]
+    apply_envelope(temp_git_repo, result.model_copy(update={"file_bundle": manifest_only}))
+
+    blocked = integrity.run_durable_mutator(
+        action="blocked",
+        expected_revision=1,
+        mutate=lambda bundle: None,
+    )
+    assert blocked.ok is False
+    assert blocked.dirty_reason == DirtyReason.APPLY_FAILED
+
+    finish_envelope(temp_git_repo, workspace_store, result)
+    assert verify_pending_apply(temp_git_repo, workspace_store).status == VerifyStatus.NOOP

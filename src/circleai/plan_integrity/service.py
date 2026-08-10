@@ -8,22 +8,28 @@ from typing import TYPE_CHECKING, TypeAlias
 from circleai.git_sor.adapter import GitSorAdapter
 from circleai.git_sor.bundle import RepoPlanBundle
 from circleai.git_sor.errors import MergeConflictDetected, SorCommitError
+from circleai.git_sor.legacy import sor_commit, write_working_tree
 from circleai.git_sor.paths import circleai_root, manifest_path, plan_path
 from circleai.models.enums import Actor, DirtyReason, DirtyState, RejectionCode
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
 from circleai.models.plan import Plan
 from circleai.models.serde import load_manifest, load_plan
-from circleai.models.sync import ApplyMode
+from circleai.models.sync import ApplyMode, FileBundleEntry
 from circleai.plan_integrity.dirty import stub_work_order, transitions_blocked
 from circleai.process_memory import record_escape_hatch_repair
 from circleai.workspace.bundle import build_apply_envelope_fields
 from circleai.workspace.hydrate import persist_bundle
-from circleai.workspace.verify import VerifyStatus, agent_apply_enabled, verify_pending_apply
+from circleai.workspace.verify import VerifyStatus, verify_pending_apply
 
 if TYPE_CHECKING:
     from circleai.workspace.store import WorkspaceStore
 
 MutateCallback: TypeAlias = Callable[[RepoPlanBundle], None]
+
+_WORKSPACE_REQUIRED_MESSAGE = (
+    "Postgres working store required (configure DATABASE_URL); "
+    "agent-apply is the only mutator path"
+)
 
 
 class PlanIntegrity:
@@ -50,6 +56,10 @@ class PlanIntegrity:
         if rejection is not None:
             return rejection
 
+        workspace_rejection = self._require_workspace_store(actor=actor)
+        if workspace_rejection is not None:
+            return workspace_rejection
+
         bundle = self._load_bundle()
         if self._adapter.has_circleai_merge_conflict():
             return self._reject_merge_conflict(bundle)
@@ -66,43 +76,11 @@ class PlanIntegrity:
         bundle.plan.dirty_reason = None
         bundle.plan.recovery = None
 
-        if agent_apply_enabled() and self._workspace_store is not None:
-            repo_root = self._adapter.root
-            workspace_id = persist_bundle(self._workspace_store, repo_root, bundle)
-            fields = build_apply_envelope_fields(
-                bundle,
-                action,
-                ApplyMode.SOFT_DRAFT,
-                repo_root=repo_root,
-            )
-            file_bundle = fields["file_bundle"]
-            self._workspace_store.set_pending_apply(
-                workspace_id,
-                bundle_hash=fields["bundle_hash"],
-                apply_mode=ApplyMode.SOFT_DRAFT.value,
-                action=action,
-                expected_revision_after=bundle.manifest.revision,
-                suggested_commit_message=None,
-                files=[
-                    {"path": entry.path, "content": entry.content, "sha256": entry.sha256}
-                    for entry in file_bundle
-                ],
-            )
-            return SuccessEnvelope(
-                revision=bundle.manifest.revision,
-                dirty=bundle.plan.dirty,
-                dirty_reason=bundle.plan.dirty_reason,
-                work_order=None,
-                file_bundle=file_bundle,
-                bundle_hash=fields["bundle_hash"],
-                apply_mode=ApplyMode.SOFT_DRAFT,
-                pending_apply=True,
-                commit_reminder=fields["commit_reminder"],
-                suggested_commit_message=fields["suggested_commit_message"],
-            )
-
-        self._adapter.write_working_tree(bundle)
-        return self._success(bundle)
+        return self._success_with_pending_apply(
+            bundle,
+            action=action,
+            apply_mode=ApplyMode.SOFT_DRAFT,
+        )
 
     def run_durable_mutator(
         self,
@@ -113,10 +91,14 @@ class PlanIntegrity:
         actor: Actor | None = None,
         is_retry: bool = False,
     ) -> SuccessEnvelope | RejectionEnvelope:
-        """Run a durable mutator: transition_pending → SOR commit → revision++ → clean."""
+        """Run a durable mutator: PG working store + file_bundle for agent apply."""
         rejection = self._verify_before_mutator(actor=actor)
         if rejection is not None:
             return rejection
+
+        workspace_rejection = self._require_workspace_store(actor=actor)
+        if workspace_rejection is not None:
+            return workspace_rejection
 
         bundle = self._load_bundle()
 
@@ -147,7 +129,11 @@ class PlanIntegrity:
                 action=action,
                 from_revision=from_revision,
             )
-            self._adapter.write_working_tree(bundle)
+            self._persist_pending_apply(
+                bundle,
+                action=action,
+                apply_mode=ApplyMode.SOFT_DRAFT,
+            )
             return RejectionEnvelope(
                 code=RejectionCode.GUARD_FAILED,
                 message=f"Mutator callback failed: {exc}",
@@ -167,69 +153,11 @@ class PlanIntegrity:
         bundle.plan.recovery = None
         bundle.manifest.revision = next_revision
 
-        if agent_apply_enabled() and self._workspace_store is not None:
-            repo_root = self._adapter.root
-            workspace_id = persist_bundle(self._workspace_store, repo_root, bundle)
-            fields = build_apply_envelope_fields(
-                bundle,
-                action,
-                ApplyMode.DURABLE_TRANSITION,
-                repo_root=repo_root,
-            )
-            file_bundle = fields["file_bundle"]
-            self._workspace_store.set_pending_apply(
-                workspace_id,
-                bundle_hash=fields["bundle_hash"],
-                apply_mode=ApplyMode.DURABLE_TRANSITION.value,
-                action=action,
-                expected_revision_after=next_revision,
-                suggested_commit_message=fields["suggested_commit_message"],
-                files=[
-                    {"path": entry.path, "content": entry.content, "sha256": entry.sha256}
-                    for entry in file_bundle
-                ],
-            )
-            return SuccessEnvelope(
-                revision=bundle.manifest.revision,
-                dirty=bundle.plan.dirty,
-                dirty_reason=bundle.plan.dirty_reason,
-                work_order=None,
-                file_bundle=file_bundle,
-                bundle_hash=fields["bundle_hash"],
-                apply_mode=ApplyMode.DURABLE_TRANSITION,
-                pending_apply=True,
-                commit_reminder=fields["commit_reminder"],
-                suggested_commit_message=fields["suggested_commit_message"],
-            )
-
-        self._adapter.write_working_tree(bundle)
-
-        try:
-            sha = self._adapter.sor_commit(action=action, revision=next_revision)
-        except SorCommitError as exc:
-            bundle.manifest.revision = from_revision
-            bundle.plan.dirty = DirtyState.TRANSITION_PENDING
-            bundle.plan.dirty_reason = DirtyReason.TRANSITION_FAILED
-            bundle.plan.recovery = self._recovery_pack(
-                action=action,
-                from_revision=from_revision,
-            )
-            self._adapter.write_working_tree(bundle)
-            return RejectionEnvelope(
-                code=RejectionCode.SOR_COMMIT_FAILED,
-                message=str(exc),
-                actor=actor,
-                revision=from_revision,
-                dirty=bundle.plan.dirty,
-                dirty_reason=bundle.plan.dirty_reason,
-                work_order=stub_work_order(
-                    revision=from_revision,
-                    plan=bundle.plan,
-                ),
-            )
-
-        bundle.manifest.last_sor_sha = sha
-        return self._success(bundle)
+        return self._success_with_pending_apply(
+            bundle,
+            action=action,
+            apply_mode=ApplyMode.DURABLE_TRANSITION,
+        )
 
     def fix_tree(
         self,
@@ -288,20 +216,20 @@ class PlanIntegrity:
             body="Human escape-hatch repair cleared conflict state",
             payload={"actor": actor.value},
         )
-        self._adapter.write_working_tree(bundle)
+        write_working_tree(self._adapter, bundle)
 
         if force_sor:
             from_revision = bundle.manifest.revision
             next_revision = from_revision + 1
             bundle.manifest.revision = next_revision
-            self._adapter.write_working_tree(bundle)
+            write_working_tree(self._adapter, bundle)
             try:
-                sha = self._adapter.sor_commit(action="fix_tree", revision=next_revision)
+                sha = sor_commit(self._adapter, action="fix_tree", revision=next_revision)
             except SorCommitError as exc:
                 bundle.manifest.revision = from_revision
                 bundle.plan.dirty = DirtyState.CONFLICT
                 bundle.plan.dirty_reason = DirtyReason.MERGE_CONFLICT
-                self._adapter.write_working_tree(bundle)
+                write_working_tree(self._adapter, bundle)
                 return RejectionEnvelope(
                     code=RejectionCode.SOR_COMMIT_FAILED,
                     message=str(exc),
@@ -311,16 +239,109 @@ class PlanIntegrity:
                     dirty_reason=bundle.plan.dirty_reason,
                 )
             bundle.manifest.last_sor_sha = sha
+            if self._workspace_store is not None:
+                persist_bundle(self._workspace_store, self._adapter.root, bundle)
 
         return self._success(bundle)
+
+    def _require_workspace_store(
+        self,
+        *,
+        actor: Actor | None = None,
+    ) -> RejectionEnvelope | None:
+        if self._workspace_store is not None:
+            return None
+        bundle = self._load_bundle()
+        return RejectionEnvelope(
+            code=RejectionCode.GUARD_FAILED,
+            message=_WORKSPACE_REQUIRED_MESSAGE,
+            actor=actor,
+            revision=bundle.manifest.revision,
+            dirty=bundle.plan.dirty,
+            dirty_reason=bundle.plan.dirty_reason,
+        )
+
+    def _success_with_pending_apply(
+        self,
+        bundle: RepoPlanBundle,
+        *,
+        action: str,
+        apply_mode: ApplyMode,
+    ) -> SuccessEnvelope:
+        assert self._workspace_store is not None
+        repo_root = self._adapter.root
+        workspace_id = persist_bundle(self._workspace_store, repo_root, bundle)
+        fields = build_apply_envelope_fields(
+            bundle,
+            action,
+            apply_mode,
+            repo_root=repo_root,
+        )
+        file_bundle: list[FileBundleEntry] = fields["file_bundle"]
+        suggested_commit_message = fields["suggested_commit_message"]
+        self._workspace_store.set_pending_apply(
+            workspace_id,
+            bundle_hash=fields["bundle_hash"],
+            apply_mode=apply_mode.value,
+            action=action,
+            expected_revision_after=bundle.manifest.revision,
+            suggested_commit_message=suggested_commit_message,
+            files=[
+                {"path": entry.path, "content": entry.content, "sha256": entry.sha256}
+                for entry in file_bundle
+            ],
+        )
+        return SuccessEnvelope(
+            revision=bundle.manifest.revision,
+            dirty=bundle.plan.dirty,
+            dirty_reason=bundle.plan.dirty_reason,
+            work_order=None,
+            file_bundle=file_bundle,
+            bundle_hash=fields["bundle_hash"],
+            apply_mode=apply_mode,
+            pending_apply=True,
+            commit_reminder=fields["commit_reminder"],
+            suggested_commit_message=suggested_commit_message,
+        )
+
+    def _persist_pending_apply(
+        self,
+        bundle: RepoPlanBundle,
+        *,
+        action: str,
+        apply_mode: ApplyMode,
+    ) -> None:
+        if self._workspace_store is None:
+            return
+        repo_root = self._adapter.root
+        workspace_id = persist_bundle(self._workspace_store, repo_root, bundle)
+        fields = build_apply_envelope_fields(
+            bundle,
+            action,
+            apply_mode,
+            repo_root=repo_root,
+        )
+        file_bundle: list[FileBundleEntry] = fields["file_bundle"]
+        self._workspace_store.set_pending_apply(
+            workspace_id,
+            bundle_hash=fields["bundle_hash"],
+            apply_mode=apply_mode.value,
+            action=action,
+            expected_revision_after=bundle.manifest.revision,
+            suggested_commit_message=fields["suggested_commit_message"],
+            files=[
+                {"path": entry.path, "content": entry.content, "sha256": entry.sha256}
+                for entry in file_bundle
+            ],
+        )
 
     def _verify_before_mutator(
         self,
         *,
         actor: Actor | None = None,
     ) -> RejectionEnvelope | None:
-        """When agent-apply is enabled, verify pending bundle before mutating."""
-        if not agent_apply_enabled() or self._workspace_store is None:
+        """Verify pending bundle before mutating."""
+        if self._workspace_store is None:
             return None
 
         outcome = verify_pending_apply(self._adapter.root, self._workspace_store)
@@ -374,10 +395,23 @@ class PlanIntegrity:
     def _load_bundle(self) -> RepoPlanBundle:
         circleai = circleai_root(self._adapter.root)
         if not circleai.is_dir():
+            if self._workspace_store is not None:
+                workspace = self._workspace_store.find_workspace(self._adapter.root)
+                if workspace is not None:
+                    try:
+                        return self._workspace_store.load_working_bundle(self._adapter.root)
+                    except Exception:
+                        return RepoPlanBundle.empty()
             return RepoPlanBundle.empty()
 
         if self._adapter.has_circleai_merge_conflict():
             return self._load_bundle_despite_conflict()
+
+        if self._workspace_store is not None:
+            try:
+                return self._workspace_store.load_working_bundle(self._adapter.root)
+            except MergeConflictDetected:
+                return self._load_bundle_despite_conflict()
 
         try:
             return self._adapter.load()
@@ -398,7 +432,11 @@ class PlanIntegrity:
     def _reject_merge_conflict(self, bundle: RepoPlanBundle) -> RejectionEnvelope:
         bundle.plan.dirty = DirtyState.CONFLICT
         bundle.plan.dirty_reason = DirtyReason.MERGE_CONFLICT
-        self._adapter.write_working_tree(bundle)
+        self._persist_pending_apply(
+            bundle,
+            action="merge_conflict",
+            apply_mode=ApplyMode.SOFT_DRAFT,
+        )
         return RejectionEnvelope(
             code=RejectionCode.GUARD_FAILED,
             message="Merge conflict markers detected under .circleai/",
@@ -420,7 +458,11 @@ class PlanIntegrity:
     ) -> RejectionEnvelope:
         bundle.plan.dirty = DirtyState.CONFLICT
         bundle.plan.dirty_reason = DirtyReason.STALE_REVISION
-        self._adapter.write_working_tree(bundle)
+        self._persist_pending_apply(
+            bundle,
+            action="stale_revision",
+            apply_mode=ApplyMode.SOFT_DRAFT,
+        )
         return RejectionEnvelope(
             code=RejectionCode.REVISION_MISMATCH,
             message=(

@@ -40,6 +40,11 @@ from circleai.workspace.apply import apply_envelope_file_bundle
 from circleai.workspace.store import WorkspaceStore
 from circleai.workspace.verify import VerifyStatus, verify_pending_apply
 
+from sync_test_helpers import (
+    integrity_with_store,
+    seed_shaped_pitch as seed_shaped_pitch_integrity,
+    seed_sor as seed_sor_integrity,
+)
 from contract_helpers import (
     assert_separate_product_and_sor_commits,
     full_pitch_fields,
@@ -57,11 +62,6 @@ runner = CliRunner()
 @pytest.fixture
 def workspace_store(db_session: Session) -> WorkspaceStore:
     return WorkspaceStore(db_session)
-
-
-@pytest.fixture(autouse=True)
-def agent_apply_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
 
 
 def _commit_readme(repo: Path) -> None:
@@ -94,44 +94,33 @@ def _commit_circleai(repo: Path, message: str) -> str:
     return result.stdout.strip()
 
 
-def _seed_sor_legacy(repo: Path) -> PlanIntegrity:
-    _commit_readme(repo)
-    integrity = PlanIntegrity(GitSorAdapter(repo))
-    result = integrity.run_durable_mutator(
-        action="seed",
-        expected_revision=0,
-        mutate=lambda _bundle: None,
-    )
-    assert result.ok is True
+def _seed_sor_legacy(repo: Path, workspace_store: WorkspaceStore) -> PlanIntegrity:
+    integrity = seed_sor_integrity(repo, workspace_store)
     return integrity
 
 
-def _seed_shaped_pitch_legacy(integrity: PlanIntegrity, pitch_id: str = "p1") -> int:
-    pitch_upsert(
-        integrity,
-        pitch_id=pitch_id,
-        queue_position=0,
-        fields=full_pitch_fields(),
-    )
-    result = pitch_mark_shaped(integrity, pitch_id=pitch_id, expected_revision=1)
-    assert result.ok is True
-    return integrity._load_bundle().manifest.revision
+def _seed_shaped_pitch_legacy(
+    repo: Path,
+    workspace_store: WorkspaceStore,
+    integrity: PlanIntegrity,
+    pitch_id: str = "p1",
+) -> int:
+    return seed_shaped_pitch_integrity(repo, workspace_store, integrity, pitch_id)
 
 
 def _integrity_with_store(
     repo: Path,
     workspace_store: WorkspaceStore,
 ) -> PlanIntegrity:
-    return PlanIntegrity(GitSorAdapter(repo), workspace_store=workspace_store)
+    return integrity_with_store(repo, workspace_store)
 
 
 def _propose_bet_gate(
     repo: Path,
     workspace_store: WorkspaceStore,
 ) -> tuple[int, SuccessEnvelope]:
-    legacy = _seed_sor_legacy(repo)
-    revision = _seed_shaped_pitch_legacy(legacy)
-    integrity = _integrity_with_store(repo, workspace_store)
+    integrity = seed_sor_integrity(repo, workspace_store)
+    revision = seed_shaped_pitch_integrity(repo, workspace_store, integrity)
     result = propose_gate(
         integrity,
         kind=ApprovalKind.BET,
@@ -289,8 +278,8 @@ def test_t6_pg_empty_repo_populated_orient_hydrates(
     temp_git_repo: Path,
     db_session: Session,
 ) -> None:
-    legacy = _seed_sor_legacy(temp_git_repo)
-    revision = _seed_shaped_pitch_legacy(legacy)
+    legacy = _seed_sor_legacy(temp_git_repo, workspace_store)
+    revision = _seed_shaped_pitch_legacy(temp_git_repo, workspace_store, legacy)
     workspace_store.hydrate_from_repo(temp_git_repo)
     before = orient(temp_git_repo, workspace_store=workspace_store)
 
@@ -319,8 +308,8 @@ def test_t7_pg_stale_repo_wins_rehydrate(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
 ) -> None:
-    legacy = _seed_sor_legacy(temp_git_repo)
-    revision = _seed_shaped_pitch_legacy(legacy)
+    legacy = _seed_sor_legacy(temp_git_repo, workspace_store)
+    revision = _seed_shaped_pitch_legacy(temp_git_repo, workspace_store, legacy)
     workspace_store.hydrate_from_repo(temp_git_repo)
     workspace = workspace_store.get_or_create_workspace(temp_git_repo)
     workspace_store.upsert_manifest(
@@ -342,7 +331,7 @@ def test_t8_adr_approve_bundle_atomicity(
     workspace_store: WorkspaceStore,
     temp_git_repo: Path,
 ) -> None:
-    legacy = _seed_sor_legacy(temp_git_repo)
+    legacy = _seed_sor_legacy(temp_git_repo, workspace_store)
     revision = legacy._load_bundle().manifest.revision
     integrity = _integrity_with_store(temp_git_repo, workspace_store)
 
@@ -394,8 +383,9 @@ def test_t8_adr_approve_bundle_atomicity(
 
 def test_t9_issues_isolation_no_file_bundle(
     temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
 ) -> None:
-    context = seed_sor(temp_git_repo)
+    context = seed_sor(temp_git_repo, workspace_store)
     listed = handle_issue_list(context)
     assert "file_bundle" not in listed
 
@@ -408,7 +398,7 @@ def test_t9_issues_isolation_no_file_bundle(
     assert created["ok"] is True
     assert "file_bundle" not in created
 
-    orient_result = orient(temp_git_repo)
+    orient_result = orient(temp_git_repo, workspace_store=workspace_store)
     assert orient_result.ok is True
 
 
@@ -418,12 +408,9 @@ def test_t10_cli_human_mutators_apply_bundle(
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("CIRCLEAI_AGENT_APPLY", raising=False)
-    ctx = seed_sor(temp_git_repo)
-    revision = seed_shaped_pitch(ctx)
-    revision = propose_bet_gate(ctx)
-
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
+    ctx = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_shaped_pitch(ctx, workspace_store)
+    revision = propose_bet_gate(ctx, workspace_store)
 
     resolve_result = runner.invoke(
         app,
@@ -455,10 +442,8 @@ def test_t10_cli_human_mutators_apply_bundle(
     workspace_store.hydrate_from_repo(temp_git_repo)
     db_session.commit()
 
-    monkeypatch.delenv("CIRCLEAI_AGENT_APPLY", raising=False)
-    seed_backlog(TransitionContext.from_repo(temp_git_repo))
+    seed_backlog(TransitionContext.from_repo(temp_git_repo), workspace_store)
     revision = TransitionContext.from_repo(temp_git_repo).integrity._load_bundle().manifest.revision
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
 
     arm_result = runner.invoke(
         app,
@@ -483,13 +468,11 @@ def test_t11_product_and_sor_commits_separate_under_agent_apply(
     temp_git_repo: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("CIRCLEAI_AGENT_APPLY", raising=False)
-    context = seed_sor(temp_git_repo)
-    revision = seed_active_pitch(context)
-    seed_backlog(context)
+    context = seed_sor(temp_git_repo, workspace_store)
+    revision = seed_active_pitch(context, workspace_store)
+    seed_backlog(context, workspace_store)
     revision = context.integrity._load_bundle().manifest.revision
 
-    monkeypatch.setenv("CIRCLEAI_AGENT_APPLY", "1")
     integrity = _integrity_with_store(temp_git_repo, workspace_store)
 
     arm_result = arm_dispatch(integrity, actor=Actor.HUMAN, expected_revision=revision)

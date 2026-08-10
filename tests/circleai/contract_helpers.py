@@ -14,29 +14,19 @@ from circleai.models import Actor, ApprovalKind, BetResolution, DispatchState, W
 from circleai.models.enums import PitchState
 from circleai.plan_integrity import PlanIntegrity
 from circleai.transition_api.context import TransitionContext
+from circleai.workspace.store import WorkspaceStore
+from sync_test_helpers import commit_readme, finish_envelope, seed_sor as _seed_sor_integrity
 
 
-def commit_readme(repo: Path) -> None:
-    readme = repo / "README.md"
-    readme.write_text("# test\n", encoding="utf-8")
-    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+def ctx(repo: Path, store: WorkspaceStore) -> TransitionContext:
+    base = TransitionContext.from_repo(repo)
+    integrity = PlanIntegrity(base.adapter, workspace_store=store)
+    return TransitionContext(adapter=base.adapter, integrity=integrity)
 
 
-def ctx(repo: Path) -> TransitionContext:
-    return TransitionContext.from_repo(repo)
-
-
-def seed_sor(repo: Path) -> TransitionContext:
-    commit_readme(repo)
-    context = ctx(repo)
-    result = context.integrity.run_durable_mutator(
-        action="seed",
-        expected_revision=0,
-        mutate=lambda _bundle: None,
-    )
-    assert result.ok is True
-    return context
+def seed_sor(repo: Path, store: WorkspaceStore) -> TransitionContext:
+    _seed_sor_integrity(repo, store)
+    return ctx(repo, store)
 
 
 def full_pitch_fields() -> PitchFields:
@@ -49,20 +39,32 @@ def full_pitch_fields() -> PitchFields:
     )
 
 
-def seed_shaped_pitch(context: TransitionContext, pitch_id: str = "p1") -> int:
+def seed_shaped_pitch(
+    context: TransitionContext,
+    store: WorkspaceStore,
+    pitch_id: str = "p1",
+) -> int:
     revision = context.integrity._load_bundle().manifest.revision
-    pitch_upsert(
+    upsert = pitch_upsert(
         context.integrity,
         pitch_id=pitch_id,
         queue_position=0,
         fields=full_pitch_fields(),
     )
+    finish_envelope(context.adapter.root, store, upsert)
     result = pitch_mark_shaped(context.integrity, pitch_id=pitch_id, expected_revision=revision)
+    finish_envelope(context.adapter.root, store, result)
     assert result.ok is True
     return context.integrity._load_bundle().manifest.revision
 
 
-def propose_bet_gate(context: TransitionContext, *, approval_id: str = "bet-1", pitch_id: str = "p1") -> int:
+def propose_bet_gate(
+    context: TransitionContext,
+    store: WorkspaceStore,
+    *,
+    approval_id: str = "bet-1",
+    pitch_id: str = "p1",
+) -> int:
     revision = context.integrity._load_bundle().manifest.revision
     result = propose_gate(
         context.integrity,
@@ -72,12 +74,14 @@ def propose_bet_gate(context: TransitionContext, *, approval_id: str = "bet-1", 
         approval_id=approval_id,
         target_pitch_id=pitch_id,
     )
+    finish_envelope(context.adapter.root, store, result)
     assert result.ok is True
     return context.integrity._load_bundle().manifest.revision
 
 
 def resolve_bet_gate(
     context: TransitionContext,
+    store: WorkspaceStore,
     *,
     approval_id: str = "bet-1",
     resolution: BetResolution = BetResolution.APPROVE,
@@ -87,45 +91,70 @@ def resolve_bet_gate(
         revision = context.integrity._load_bundle().manifest.revision
     from circleai.transition_api.handlers import handle_resolve_gate
 
-    return handle_resolve_gate(
+    result = handle_resolve_gate(
         context,
         actor="human",
         expected_revision=revision,
         approval_id=approval_id,
         resolution=resolution.value,
     )
+    finish_envelope(context.adapter.root, store, result)
+    return result
 
 
-def seed_active_pitch(context: TransitionContext, pitch_id: str = "p1") -> int:
-    seed_shaped_pitch(context, pitch_id)
-    propose_bet_gate(context, pitch_id=pitch_id)
-    result = resolve_bet_gate(context, resolution=BetResolution.APPROVE)
+def seed_active_pitch(
+    context: TransitionContext,
+    store: WorkspaceStore,
+    pitch_id: str = "p1",
+) -> int:
+    seed_shaped_pitch(context, store, pitch_id)
+    propose_bet_gate(context, store, pitch_id=pitch_id)
+    result = resolve_bet_gate(context, store, resolution=BetResolution.APPROVE)
     assert result["ok"] is True
     assert context.integrity._load_bundle().plan.dispatch.state == DispatchState.AWAIT_DISPATCH
     return context.integrity._load_bundle().manifest.revision
 
 
-def seed_backlog(context: TransitionContext, slice_ids: list[str] | None = None) -> None:
+def seed_backlog(
+    context: TransitionContext,
+    store: WorkspaceStore,
+    slice_ids: list[str] | None = None,
+) -> None:
     ids = slice_ids or ["s1"]
-    backlog_upsert(
+    result = backlog_upsert(
         context.integrity,
         slices={sid: SliceDef(title=f"Slice {sid}") for sid in ids},
         backlog_order=ids,
     )
+    finish_envelope(context.adapter.root, store, result)
 
 
-def arm(context: TransitionContext, revision: int, *, slice_id: str | None = None) -> int:
+def arm(
+    context: TransitionContext,
+    store: WorkspaceStore,
+    revision: int,
+    *,
+    slice_id: str | None = None,
+) -> int:
     result = arm_dispatch(
         context.integrity,
         actor=Actor.HUMAN,
         expected_revision=revision,
         slice_id=slice_id,
     )
+    finish_envelope(context.adapter.root, store, result)
     assert result.ok is True
     return context.integrity._load_bundle().manifest.revision
 
 
-def start(context: TransitionContext, revision: int, *, slice_id: str = "s1", session_id: str = "agent-1") -> int:
+def start(
+    context: TransitionContext,
+    store: WorkspaceStore,
+    revision: int,
+    *,
+    slice_id: str = "s1",
+    session_id: str = "agent-1",
+) -> int:
     result = start_slice(
         context.integrity,
         slice_id=slice_id,
@@ -133,6 +162,7 @@ def start(context: TransitionContext, revision: int, *, slice_id: str = "s1", se
         expected_revision=revision,
         actor=Actor.AGENT,
     )
+    finish_envelope(context.adapter.root, store, result)
     assert result.ok is True
     return context.integrity._load_bundle().manifest.revision
 
@@ -215,3 +245,9 @@ def assert_separate_product_and_sor_commits(
 
 def integrity(context: TransitionContext) -> PlanIntegrity:
     return context.integrity
+
+
+def finish(context: TransitionContext, store: WorkspaceStore, result: dict[str, Any]) -> dict[str, Any]:
+    """Apply agent-apply file_bundle from a handler response."""
+    finish_envelope(context.adapter.root, store, result)
+    return result

@@ -19,7 +19,7 @@ When a transition, guard, or invariant is unclear, **cite the SDLC table**. Narr
 
 ## How to use
 
-1. Work chunks in order (**S00 → S12**). Do not start a chunk until its prerequisites are checked off.
+1. Work chunks in order (**S00 → S10**, then **S11a → S11f**, then **S12**). Do not start a chunk until its prerequisites are checked off.
 2. One chunk active at a time. Mark `- [ ]` → `- [x]` only when **Acceptance** passes.
 3. After each chunk, run the **Mandatory test scenarios** that chunk owns (see [Test scenarios](#mandatory-test-scenarios)) before marking done.
 4. Agents MUST NOT fire human-only edges as `actor=agent` in production paths; tests may simulate `actor=human`.
@@ -209,7 +209,7 @@ On every mutator entry and `orient`:
    - Compute sha256 for each path in pending bundle from tree.
    - If **any** mismatch → set Dirty `conflict`, `dirty_reason=apply_failed`, return `orient_reload` with recovery listing missing/wrong paths.
    - If **all** match → clear pending_apply, sync PG from tree, set Dirty per plan (`draft_local` or `clean`).
-3. If no pending_apply but `manifest.content_hashes` in tree present → optional advisory compare (warn only for soft drift until S11 hardens).
+3. If no pending_apply but `manifest.content_hashes` in tree present → optional advisory compare (warn only for soft drift until S11b hardens).
 4. If PG working revision ≠ tree `manifest.revision` after verify → **rehydrate PG from tree** (git wins).
 
 ### Git wins rehydrate
@@ -238,7 +238,7 @@ Pending apply persisted in PG survives MCP restart. On next call:
 | Partial apply | Verify requires **all** bundle paths match; no partial credit |
 | Agent rewrite | Any byte change fails sha256 verify |
 | Ack gap | `pending_apply` blocks mutators; `orient` returns guidance |
-| Dual writer | MCP stops `write_working_tree` + `sor_commit` on happy path (S11) |
+| Dual writer | MCP stops `write_working_tree` + `sor_commit` on happy path (S11b) |
 | PG down | `orient` MAY read repo-only (hydrate ephemeral in-memory workspace for read); mutators needing PG fail with structured error (like issues today) |
 | Hand-edit `.circleai/` | Verify detects drift; human `fix_tree` escape hatch unchanged |
 | Product vs SOR commits | Policy A unchanged: product `CircleAI-Slice` commits separate from `.circleai/` SOR commit ([SDLC Product commits vs SOR commits](docs/circleai-sdlc.md#product-commits-vs-sor-commits)) |
@@ -356,8 +356,15 @@ flowchart LR
   S07 --> S08[S08_OrientPack]
   S08 --> S09[S09_MCPCLIWire]
   S09 --> S10[S10_ScenarioTests]
-  S10 --> S11[S11_RemoveMcpWrite]
-  S11 --> S12[S12_CutoverDocs]
+  S10 --> S11a[S11a_LegacyHarness]
+  S11a --> S11b[S11b_HappyPath]
+  S11b --> S11c[S11c_Residual]
+  S11b --> S11d[S11d_Evidence]
+  S11b --> S11e[S11e_SyncJourney]
+  S11c --> S11f[S11f_DomainContracts]
+  S11d --> S11f
+  S11e --> S11f
+  S11f --> S12[S12_CutoverDocs]
 ```
 
 | Phase | Chunks | Theme |
@@ -365,7 +372,9 @@ flowchart LR
 | Contract | S00–S01 | Protocol freeze, checksums, Dirty semantics |
 | Storage | S02–S05 | PG schema, hydrate, bundle, verify |
 | Behavior | S06–S09 | Mutators return files; MCP/CLI wire-up |
-| Proof | S10–S12 | Scenario tests, remove MCP write/commit, docs cutover |
+| Proof | S10 | Scenario tests under dual-run flag |
+| Cutover | S11a–S11f | Remove MCP write/commit in thin slices |
+| Docs | S12 | Final doc sync |
 
 ---
 
@@ -534,7 +543,7 @@ flowchart LR
 **Deliverables:**
 
 - `src/circleai/workspace/verify.py` — `verify_pending_apply(repo_root, workspace_store) -> VerifyOutcome`
-- `PlanIntegrity` gains optional pre-hook: verify before load (behind `CIRCLEAI_AGENT_APPLY=1` env flag default off until S11)
+- `PlanIntegrity` gains optional pre-hook: verify before load (behind `CIRCLEAI_AGENT_APPLY=1` env flag default off until S11b)
 - On verify success: clear pending_apply, update PG synced_at
 - On verify failure: set Dirty conflict + apply_failed
 - Tests: full apply passes; partial fails (T2); byte tamper fails (T4)
@@ -686,25 +695,163 @@ flowchart LR
 
 ---
 
-### S11 — Remove MCP git write and sor_commit on happy path
+### S11a — Legacy extract and test harness
 
-- [ ] **S11 — Remove MCP write/commit**
+- [x] **S11a — Legacy extract and test harness**
 
-**Goal:** Make agent-apply the only happy path; deprecate `GitSorAdapter.write_working_tree` and `sor_commit` from PlanIntegrity.
+**Goal:** Move MCP write/commit off `GitSorAdapter` and stabilize shared agent-apply test helpers — without requiring full-suite green.
 
-**Prerequisites:** S10 all green
+**Prerequisites:** S10
+
+**Landed (do not redo):** [`src/circleai/git_sor/legacy.py`](src/circleai/git_sor/legacy.py); slim [`adapter.py`](src/circleai/git_sor/adapter.py); [`tests/circleai/sync_test_helpers.py`](tests/circleai/sync_test_helpers.py); `CIRCLEAI_AGENT_APPLY` / `agent_apply_enabled` removed from `src/`.
 
 **Deliverables:**
 
-- Remove flag branch; agent-apply always on
-- `GitSorAdapter`: keep `load`, `has_circleai_merge_conflict`, `unpushed_commit_shas`; move write/commit to `legacy/` or test-only helpers
-- Update [`src/circleai/plan_audit/evidence.py`](src/circleai/plan_audit/evidence.py) for agent-committed SOR SHAs
-- Update host enforcement tests if needed
+- `write_working_tree` / `sor_commit` live in `git_sor/legacy.py` (adapter keeps `load`, conflict detect, unpushed SHAs)
+- Shared helpers: `finish_envelope`, `seed_sor`, `integrity_with_store`, `write_tree_legacy`
+- No `CIRCLEAI_AGENT_APPLY` gating in production code
 
 **Acceptance:**
 
-- Full `uv run pytest tests/circleai/` passes
-- No production call to `sor_commit` in PlanIntegrity happy path
+- `uv run pytest tests/circleai/test_git_sor_adapter.py` passes
+- Grep: no `agent_apply_enabled` / `CIRCLEAI_AGENT_APPLY` under `src/`
+
+**Out of scope:** PlanIntegrity cutover, domain/contract migration, full suite
+
+**Unblocks scenarios:** harness for S11b+
+
+---
+
+### S11b — Happy-path cutover only
+
+- [x] **S11b — Happy-path cutover**
+
+**Goal:** Soft-draft and durable success paths always return `file_bundle` via PG; delete MCP write/`sor_commit` on those success paths.
+
+**Prerequisites:** S11a
+
+**WIP in tree:** [`plan_integrity/service.py`](src/circleai/plan_integrity/service.py) already requires `workspace_store` and returns bundles on soft/durable success; [`context.py`](src/circleai/transition_api/context.py) opens store when `DATABASE_URL` set. Finish acceptance tests and remove any remaining flag-era scaffolding in sync soft/durable tests.
+
+**Deliverables:**
+
+- `apply_soft_draft` / `run_durable_mutator` success: PG + pending_apply + envelope only (no tree write, no `sor_commit`)
+- Fail closed if `workspace_store` missing
+- Orient verify-on-load when store present (no env flag)
+- Strip dual-run language from [`.env.example`](.env.example) and install docs row for the flag (full narrative remains S12)
+
+**Acceptance:**
+
+- `uv run pytest tests/circleai/test_sync_soft_draft.py tests/circleai/test_sync_durable.py tests/circleai/test_sync_verify.py` passes
+- Grep: PlanIntegrity soft/durable success path does not call `write_working_tree` / `sor_commit`
+
+**Out of scope:** rejection/callback residual writes, evidence SHA, domain/contracts, full suite
+
+**Unblocks scenarios:** T1, T3 machinery under always-on apply
+
+---
+
+### S11c — Residual dirty paths and fix_tree
+
+- [ ] **S11c — Residual dirty and fix_tree**
+
+**Goal:** Mutator callback failure and dirty rejection paths stop MCP-writing the tree; human `fix_tree` is the only production user of `legacy` write/commit.
+
+**Prerequisites:** S11b
+
+**WIP in tree:** `fix_tree` already uses `legacy`; some reject/callback paths already call `_persist_pending_apply`. Confirm behavior and tests.
+
+**Deliverables:**
+
+- Callback failure / merge-conflict / stale-revision dirty markers: persist via PG + pending apply (or equivalent), not `write_working_tree`
+- `fix_tree`: `legacy.write_working_tree` + optional `legacy.sor_commit` only
+- Rewrite former `sor_commit` failure tests to agent-apply failure modes (`transition_failed` / pending / apply_failed)
+
+**Acceptance:**
+
+- `uv run pytest tests/circleai/test_plan_integrity.py` passes
+- Grep: production `write_working_tree` / `sor_commit` only from `fix_tree` (via legacy)
+
+**Out of scope:** domain suite, contracts, full suite
+
+**Unblocks scenarios:** T2/T4/T5 residual guards
+
+---
+
+### S11d — Evidence and last_sor_sha
+
+- [ ] **S11d — Evidence and last_sor_sha**
+
+**Goal:** Agent-committed SOR SHAs are visible to evidence audit; tree `manifest.last_sor_sha` catches up on subsequent applies.
+
+**Prerequisites:** S11b
+
+**WIP in tree:** [`evidence.py`](src/circleai/plan_audit/evidence.py) allows unset tree `last_sor_sha` when HEAD is already a SOR commit; orient `_maybe_sync_last_sor_sha` updates PG. Finish render/sync so next durable bundle embeds the SHA.
+
+**Deliverables:**
+
+- Soft/durable render pulls PG-synced `last_sor_sha` into rendered `manifest.json` when present
+- Evidence Policy A + `last_sor_sha_valid` accept agent `circleai:` / pure-`.circleai/` commits without assuming MCP set the field mid-transition
+- Orient tests for sync-after-agent-commit remain green
+
+**Acceptance:**
+
+- `uv run pytest tests/circleai/test_evidence_auditor.py tests/circleai/test_sync_orient_warnings.py` passes
+
+**Out of scope:** domain/contracts, full suite
+
+**Unblocks scenarios:** T3 last_sor_sha closure
+
+---
+
+### S11e — Sync, journey, and CLI test migrate
+
+- [ ] **S11e — Sync journey CLI migrate**
+
+**Goal:** Scenario, journey, CLI, and MCP-wire tests use store + `finish_envelope` (or CLI `--apply-bundle`); remove production-style MCP write seeding.
+
+**Prerequisites:** S11b
+
+**WIP in tree:** Many sync/journey/CLI tests already take `workspace_store`; `_seed_sor_legacy` in scenarios may still use bare `PlanIntegrity` — replace with `write_tree_legacy` or agent-apply `seed_sor`.
+
+**Deliverables:**
+
+- [`test_sync_scenarios.py`](tests/circleai/test_sync_scenarios.py), [`test_journey_golden_path.py`](tests/circleai/test_journey_golden_path.py), [`test_cli.py`](tests/circleai/test_cli.py), [`test_sync_mcp_wire.py`](tests/circleai/test_sync_mcp_wire.py) green under always-on apply
+- No `_seed_sor_legacy` that calls production mutators without a store
+- Drop remaining `setenv`/`delenv` `CIRCLEAI_AGENT_APPLY` scaffolding if any
+
+**Acceptance:**
+
+- Named files above pass with Postgres available
+- Run only this set (do not require full suite)
+
+**Out of scope:** betting/execution/contracts; S11f owns those
+
+**Unblocks scenarios:** T1–T12 under always-on apply
+
+---
+
+### S11f — Domain tests, contracts, full suite
+
+- [ ] **S11f — Domain contracts and suite**
+
+**Goal:** Migrate remaining domain and C14 contract tests to PG + apply helpers; prove the cutover with the full suite.
+
+**Prerequisites:** S11c, S11d, S11e
+
+**Deliverables:**
+
+- Domain suites use `workspace_store` + `finish_envelope` / helpers: betting, execution, dispatch, orientation, consent, knowledge, process_memory, host_enforcement, transition_api as needed
+- [`test_contracts.py`](tests/circleai/test_contracts.py) + [`contract_helpers.py`](tests/circleai/contract_helpers.py): every mutator/handler path applies returned bundles before asserting tree/git state
+- Host enforcement updates if needed for agent-committed SOR
+- One chunk at a time within this file set if a PR gets large; still one board checkbox when full acceptance passes
+
+**Acceptance:**
+
+- `uv run pytest tests/circleai/` passes
+- No production happy-path `sor_commit` in PlanIntegrity
+- Mark this chunk done (S11 cutover complete for code)
+
+**Out of scope:** S12 documentation narrative / dogfood cutover checklist
 
 **Unblocks scenarios:** regression guard for all T*
 
@@ -716,7 +863,7 @@ flowchart LR
 
 **Goal:** Final documentation cutover; cross-link boards; migration notes for repos mid-flight.
 
-**Prerequisites:** S11
+**Prerequisites:** S11f
 
 **Deliverables:**
 
@@ -770,11 +917,11 @@ Agents implementing S10 SHOULD use this helper in tests; production agents must 
 
 ## Cutover notes (complete in S12)
 
-When flipping to agent-apply as the only path (**S11**):
+When flipping to agent-apply as the only path (**S11b–S11f**):
 
-1. **In-flight repos** with uncommitted `.circleai/` from legacy MCP writes: run `orient`; if clean, continue. If `draft_local`, commit or discard before enabling S11.
+1. **In-flight repos** with uncommitted `.circleai/` from legacy MCP writes: run `orient`; if clean, continue. If `draft_local`, commit or discard before finishing S11f.
 2. **Mid-pending legacy**: no PG `pending_apply` row — first load hydrates from tree only.
-3. **Environment**: set `CIRCLEAI_AGENT_APPLY=1` in MCP server env during S06–S10 dual-run; remove flag in S11 when branch deleted.
+3. **Environment**: dual-run `CIRCLEAI_AGENT_APPLY=1` applied during S06–S10; flag removed in S11a/S11b (agent-apply always on when `DATABASE_URL` is set).
 4. **Agent instructions**: point coding agents to [docs/agent-circleai.md](docs/agent-circleai.md) apply section after S12.
 
 - [ ] Cutover checklist executed on dogfood repo (mark in S12)
