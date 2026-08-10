@@ -469,7 +469,7 @@ flowchart LR
 
 ### S03 — WorkspaceStore hydrate and rehydrate from repo
 
-- [ ] **S03 — WorkspaceStore hydrate and rehydrate**
+- [x] **S03 — WorkspaceStore hydrate and rehydrate**
 
 **Goal:** Load `.circleai/` from repo into PG working store; rehydrate when git wins.
 

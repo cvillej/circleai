@@ -7,6 +7,13 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from circleai.git_sor.adapter import GitSorAdapter
+from circleai.git_sor.bundle import RepoPlanBundle
+from circleai.workspace.hydrate import (
+    bundle_from_workspace,
+    log_rehydrated_from_repo,
+    persist_bundle,
+)
 from circleai.workspace.models import (
     PendingApply,
     RepoWorkspace,
@@ -22,7 +29,7 @@ def normalize_repo_root(repo_root: str | Path) -> str:
 
 
 class WorkspaceStore:
-    """CRUD skeleton for the Postgres working store (S02)."""
+    """Postgres working store CRUD and git hydrate/rehydrate (S02–S03)."""
 
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -215,3 +222,58 @@ class WorkspaceStore:
         return self._session.scalar(
             select(PendingApply).where(PendingApply.workspace_id == workspace_id)
         )
+
+    def get_manifest(self, workspace_id: UUID) -> WorkingManifest | None:
+        return self._session.get(WorkingManifest, workspace_id)
+
+    def get_plan(self, workspace_id: UUID) -> WorkingPlan | None:
+        return self._session.get(WorkingPlan, workspace_id)
+
+    def list_documents(self, workspace_id: UUID) -> list[WorkingDocument]:
+        return list(
+            self._session.scalars(
+                select(WorkingDocument)
+                .where(WorkingDocument.workspace_id == workspace_id)
+                .order_by(WorkingDocument.relative_path)
+            )
+        )
+
+    def _get_workspace_by_repo(self, repo_root: str | Path) -> RepoWorkspace | None:
+        normalized = normalize_repo_root(repo_root)
+        return self._session.scalar(
+            select(RepoWorkspace).where(RepoWorkspace.repo_root == normalized)
+        )
+
+    def hydrate_from_repo(self, repo_root: str | Path) -> RepoPlanBundle:
+        """Load ``.circleai/`` from repo and upsert all PG working-store rows."""
+        root = Path(repo_root)
+        bundle = GitSorAdapter(root).load()
+        persist_bundle(self, root, bundle)
+        return bundle
+
+    def rehydrate_from_repo(self, repo_root: str | Path) -> RepoPlanBundle:
+        """Git wins: reload tree into PG and clear stale pending_apply."""
+        root = Path(repo_root)
+        bundle = GitSorAdapter(root).load()
+        workspace_id = persist_bundle(self, root, bundle)
+        self.clear_pending_apply(workspace_id)
+        log_rehydrated_from_repo(normalize_repo_root(root), bundle.manifest.revision)
+        return bundle
+
+    def load_working_bundle(self, repo_root: str | Path) -> RepoPlanBundle:
+        """Return PG bundle when fresh; hydrate or rehydrate from tree otherwise."""
+        root = Path(repo_root)
+        tree_bundle = GitSorAdapter(root).load()
+        workspace = self._get_workspace_by_repo(root)
+        if workspace is None:
+            return self.hydrate_from_repo(root)
+
+        manifest_row = self.get_manifest(workspace.id)
+        plan_row = self.get_plan(workspace.id)
+        if manifest_row is None or plan_row is None:
+            return self.hydrate_from_repo(root)
+
+        if manifest_row.revision == tree_bundle.manifest.revision:
+            return bundle_from_workspace(self, workspace.id)
+
+        return self.rehydrate_from_repo(root)
