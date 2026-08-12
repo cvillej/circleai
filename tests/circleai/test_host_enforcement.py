@@ -1,15 +1,49 @@
 """Tests for host enforcement — trailer and hygiene policy (C13)."""
 from __future__ import annotations
+
+import json
+import logging
 import subprocess
 from pathlib import Path
-from circleai.dispatch import arm_dispatch
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+import structlog
+
 from circleai.execution import SliceDef, backlog_upsert, start_slice, suggested_trailer
+from circleai.dispatch import arm_dispatch
 from circleai.host_enforcement.entry import main, run_validation
 from circleai.host_enforcement.policy import validate_commit_policy
 from circleai.models import Actor
 from circleai.plan_integrity import PlanIntegrity
 from circleai.workspace.store import WorkspaceStore
 from sync_test_helpers import commit_readme, finish, seed_active_pitch, seed_sor
+
+
+def _reset_logging_state() -> None:
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+        handler.close()
+    root.setLevel(logging.WARNING)
+    structlog.reset_defaults()
+    structlog.contextvars.clear_contextvars()
+
+
+@pytest.fixture(autouse=True)
+def reset_logging_state() -> None:
+    _reset_logging_state()
+    yield
+    _reset_logging_state()
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    lines = path.read_text(encoding="utf-8").strip().splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
 
 def _seed_backlog(temp_git_repo: Path, workspace_store: WorkspaceStore, integrity: PlanIntegrity, slice_ids: list[str] | None=None) -> None:
     ids = slice_ids or ['s1']
@@ -128,3 +162,72 @@ def test_commit_msg_hook_mode_rejects_staged_non_hygiene(temp_git_repo: Path, wo
     msg_file.write_text('feature work\n', encoding='utf-8')
     exit_code = main([str(msg_file), '--repo', str(temp_git_repo)])
     assert exit_code == 1
+
+
+def test_entry_reject_emits_human_stderr_and_structured_log(
+    temp_git_repo: Path,
+    workspace_store: WorkspaceStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from circleai.config import get_settings
+
+    monkeypatch.setenv("CIRCLEAI_LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("CIRCLEAI_LOG_TO_STDERR", "false")
+    get_settings.cache_clear()
+    commit_readme(temp_git_repo)
+    src = temp_git_repo / "src"
+    src.mkdir()
+    (src / "foo.py").write_text("x\n", encoding="utf-8")
+    subprocess.run(["git", "add", "src/foo.py"], cwd=temp_git_repo, check=True, capture_output=True)
+    msg_file = temp_git_repo / "COMMIT_MSG"
+    msg_file.write_text("feature work\n", encoding="utf-8")
+
+    exit_code = main([str(msg_file), "--repo", str(temp_git_repo)])
+
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "circleai-hook:" in captured.err
+    assert "no active bet" in captured.err
+
+    records = _read_jsonl(tmp_path / "circleai.jsonl")
+    reject_records = [record for record in records if record.get("event") == "host_enforcement_rejected"]
+    assert len(reject_records) == 1
+    assert reject_records[0]["code"] == "non_hygiene_no_bet"
+    assert reject_records[0]["level"] == "warning"
+
+
+def test_run_validation_plan_load_failed_emits_error_log(
+    temp_git_repo: Path,
+    tmp_path: Path,
+) -> None:
+    from circleai.config import CircleAISettings
+    from circleai.git_sor.adapter import GitSorAdapter
+    from circleai.logging.configure import configure_logging
+
+    configure_logging(
+        CircleAISettings(
+            log_level="INFO",
+            log_dir=tmp_path,
+            log_to_stderr=False,
+            otel_enabled=False,
+        )
+    )
+    (temp_git_repo / ".circleai").mkdir()
+
+    with patch.object(GitSorAdapter, "load", side_effect=RuntimeError("broken plan")):
+        result = run_validation(
+            repo_root=temp_git_repo,
+            message="feature work",
+            changed_files=["src/foo.py"],
+        )
+
+    assert result.ok is False
+    assert result.code == "plan_load_failed"
+
+    records = _read_jsonl(tmp_path / "circleai.jsonl")
+    assert len(records) == 1
+    assert records[0]["event"] == "host_enforcement_plan_load_failed"
+    assert records[0]["level"] == "error"
+    assert "broken plan" in records[0]["message"]

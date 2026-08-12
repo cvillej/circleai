@@ -15,6 +15,13 @@ from circleai.host_enforcement.git_ctx import (
     read_commit_message_file,
 )
 from circleai.host_enforcement.policy import PolicyResult, validate_commit_policy
+from circleai.logging import configure_logging, get_logger
+
+logger = get_logger(__name__)
+
+
+def _print_hook_error(message: str) -> None:
+    print(f"circleai-hook: {message}", file=sys.stderr)
 
 
 def run_validation(
@@ -30,6 +37,11 @@ def run_validation(
         try:
             plan = adapter.load().plan
         except Exception as exc:  # noqa: BLE001 — hook should surface load failures
+            logger.error(
+                "host_enforcement_plan_load_failed",
+                exc_info=exc,
+                message=f"failed to load RepoPlan: {exc}",
+            )
             return PolicyResult(
                 ok=False,
                 code="plan_load_failed",
@@ -45,6 +57,8 @@ def run_validation(
 
 def main(argv: list[str] | None = None) -> int:
     """Validate a commit for trailer/hygiene policy; exit 0 allow / 1 reject."""
+    configure_logging()
+
     parser = argparse.ArgumentParser(
         prog="circleai-hook",
         description="CircleAI host enforcement — trailer and hygiene commit policy.",
@@ -69,7 +83,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         repo_root = Path(args.repo_root) if args.repo_root else find_git_toplevel()
     except RuntimeError as exc:
-        print(f"circleai-hook: {exc}", file=sys.stderr)
+        message = str(exc)
+        _print_hook_error(message)
+        logger.warning("host_enforcement_context_error", message=message)
         return 1
 
     try:
@@ -83,7 +99,9 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("provide commit_msg_file (hook mode) or --commit (CI mode)")
             return 2
     except RuntimeError as exc:
-        print(f"circleai-hook: {exc}", file=sys.stderr)
+        message = str(exc)
+        _print_hook_error(message)
+        logger.warning("host_enforcement_context_error", message=message)
         return 1
 
     result = run_validation(
@@ -92,7 +110,12 @@ def main(argv: list[str] | None = None) -> int:
         changed_files=changed_files,
     )
     if not result.ok:
-        print(f"circleai-hook: {result.message}", file=sys.stderr)
+        _print_hook_error(result.message)
+        logger.warning(
+            "host_enforcement_rejected",
+            code=result.code,
+            message=result.message,
+        )
         return 1
     return 0
 

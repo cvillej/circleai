@@ -597,7 +597,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 
 ### L11 — Host enforcement / hooks structured stderr
 
-- [ ] **L11 — Host enforcement / hooks structured stderr**
+- [x] **L11 — Host enforcement / hooks structured stderr**
 
 **Goal:** Align git-hook / host enforcement diagnostics with structured logging.
 
@@ -619,6 +619,8 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 **Out of scope:** Changing PolicyResult contract; Cursor agent hooks unrelated to CircleAI host enforcement
 
 **Unblocks:** L12
+
+**Notes:** [`src/circleai/host_enforcement/entry.py`](src/circleai/host_enforcement/entry.py): `configure_logging()` at hook `main()` start (no OTel); dual emit keeps `circleai-hook:` stderr prints for git/CI while structured events go to stderr + JSONL (`host_enforcement_context_error`, `host_enforcement_rejected`, `host_enforcement_plan_load_failed`). Tests: [`tests/circleai/test_host_enforcement.py`](tests/circleai/test_host_enforcement.py).
 
 ---
 
@@ -745,7 +747,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 | L08 | DEBUG payload + redaction | **Done** |
 | L09 | Error-handling pass | **Done** |
 | L10 | Domain child spans + hotspots | **Done** |
-| L11 | Host enforcement structured stderr | Pending |
+| L11 | Host enforcement structured stderr | **Done** |
 | L12 | Tests | Pending |
 | L13 | Docs sync | Pending |
 
