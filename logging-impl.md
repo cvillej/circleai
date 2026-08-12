@@ -538,7 +538,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 
 ### L09 — Error-handling pass (silent catches → signals)
 
-- [ ] **L09 — Error-handling pass**
+- [x] **L09 — Error-handling pass**
 
 **Goal:** Eliminate silent recovery paths; make rejections and failures emit the correct span/log signals.
 
@@ -561,6 +561,8 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 **Out of scope:** Broad refactors unrelated to signaling
 
 **Unblocks:** L10
+
+**Notes:** Touched files: `src/circleai/plan_integrity/service.py` (working_bundle_load_failed error, mutator_callback_failed error, sor_commit_failed error, conflict_bundle_load_fallback_empty warning), `src/circleai/orientation/service.py` (last_sor_sha_sync_skipped warning), `src/circleai/workspace/hydrate.py` (structlog get_logger; rehydrate event at DEBUG). Tests: `tests/circleai/test_logging_errors.py` (T-ERR-01). Issues handlers confirmed wrapped by `with_instrumentation` via `_register_handler` — no extra local logs. Intentional swallows left for later: `git_sor/adapter.py` (binary decode skip, soft empty unpushed shas), `plan_audit/*` (audit classification), `issues/db.py` uow_scope (rollback + re-raise), `host_enforcement/entry.py` (L11).
 
 ---
 
@@ -739,7 +741,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 | L06 | `request_id` contextvars | **Done** |
 | L07 | Handler instrumentation (selective logs) | **Done** |
 | L08 | DEBUG payload + redaction | **Done** |
-| L09 | Error-handling pass | Pending |
+| L09 | Error-handling pass | **Done** |
 | L10 | Domain child spans + hotspots | Pending |
 | L11 | Host enforcement structured stderr | Pending |
 | L12 | Tests | Pending |

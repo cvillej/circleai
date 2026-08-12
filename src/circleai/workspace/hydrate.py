@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 from circleai.git_sor.bundle import RepoPlanBundle
+from circleai.logging.configure import get_logger
 from circleai.git_sor.paths import decision_filename
 from circleai.models.adr_doc import AdrDocument
 from circleai.models.approval import Approval
@@ -30,7 +30,7 @@ from circleai.workspace.checksums import sha256_file_content
 if TYPE_CHECKING:
     from circleai.workspace.store import WorkspaceStore
 
-logger = logging.getLogger(__name__)
+logger = get_logger("circleai.workspace.hydrate")
 
 
 class WorkspaceIncompleteError(Exception):
@@ -167,7 +167,8 @@ def bundle_from_workspace(store: WorkspaceStore, workspace_id: UUID) -> RepoPlan
 
 
 def log_rehydrated_from_repo(repo_root: str, revision: int) -> None:
-    logger.info(
+    logger.debug(
         "working_store_rehydrated_from_repo",
-        extra={"repo_root": repo_root, "revision": revision},
+        repo_root=repo_root,
+        revision=revision,
     )

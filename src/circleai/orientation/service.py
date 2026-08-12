@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from circleai.betting.eligibility import head_eligible_shaped_pitch_id
+from circleai.logging.configure import get_logger
 from circleai import __version__
 from circleai.betting.sync import active_pitch_id
 from circleai.consent.guards import blocking_approval_ids, has_blocking_approval
@@ -38,6 +39,8 @@ from circleai.workspace.verify import VerifyStatus, verify_pending_apply
 if TYPE_CHECKING:
     from circleai.workspace.models import PendingApply
     from circleai.workspace.store import WorkspaceStore
+
+_log = get_logger("circleai.orientation")
 
 ADR_KINDS: frozenset[ApprovalKind] = frozenset(
     {
@@ -116,7 +119,14 @@ def _maybe_sync_last_sor_sha(
         return
     try:
         changed_files = get_commit_files(adapter.root, head_sha)
-    except RuntimeError:
+    except RuntimeError as exc:
+        _log.warning(
+            "last_sor_sha_sync_skipped",
+            repo_root=str(adapter.root),
+            head_sha=head_sha,
+            reason="get_commit_files_failed",
+            error=str(exc),
+        )
         return
     if not any(path.startswith(".circleai/") for path in changed_files):
         return

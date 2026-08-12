@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeAlias
 
 from circleai.git_sor.adapter import GitSorAdapter
+from circleai.logging.configure import get_logger
 from circleai.git_sor.bundle import RepoPlanBundle
 from circleai.git_sor.errors import MergeConflictDetected, SorCommitError
 from circleai.git_sor.legacy import sor_commit, write_working_tree
@@ -30,6 +31,8 @@ _WORKSPACE_REQUIRED_MESSAGE = (
     "Postgres working store required (configure DATABASE_URL); "
     "agent-apply is the only mutator path"
 )
+
+_log = get_logger("circleai.plan_integrity")
 
 
 class PlanIntegrity:
@@ -127,6 +130,12 @@ class PlanIntegrity:
         try:
             mutate(bundle)
         except Exception as exc:
+            _log.error(
+                "mutator_callback_failed",
+                action=action,
+                from_revision=from_revision,
+                exc_info=exc,
+            )
             bundle.plan.dirty = DirtyState.TRANSITION_PENDING
             bundle.plan.dirty_reason = DirtyReason.TRANSITION_FAILED
             bundle.plan.recovery = self._recovery_pack(
@@ -226,6 +235,12 @@ class PlanIntegrity:
             try:
                 sha = sor_commit(self._adapter, action="fix_tree", revision=next_revision)
             except SorCommitError as exc:
+                _log.error(
+                    "sor_commit_failed",
+                    action="fix_tree",
+                    from_revision=from_revision,
+                    exc_info=exc,
+                )
                 bundle.manifest.revision = from_revision
                 bundle.plan.dirty = DirtyState.CONFLICT
                 bundle.plan.dirty_reason = DirtyReason.MERGE_CONFLICT
@@ -392,7 +407,13 @@ class PlanIntegrity:
                 if workspace is not None:
                     try:
                         return self._workspace_store.load_working_bundle(self._adapter.root)
-                    except Exception:
+                    except Exception as exc:
+                        _log.error(
+                            "working_bundle_load_failed",
+                            repo_root=str(self._adapter.root),
+                            reason="no_circleai_dir",
+                            exc_info=exc,
+                        )
                         return RepoPlanBundle.empty()
             return RepoPlanBundle.empty()
 
@@ -415,6 +436,12 @@ class PlanIntegrity:
         manifest_file = manifest_path(self._adapter.root)
         plan_file = plan_path(self._adapter.root)
         if not manifest_file.is_file() or not plan_file.is_file():
+            _log.warning(
+                "conflict_bundle_load_fallback_empty",
+                repo_root=str(self._adapter.root),
+                manifest_present=manifest_file.is_file(),
+                plan_present=plan_file.is_file(),
+            )
             return RepoPlanBundle.empty()
 
         manifest = load_manifest(manifest_file.read_text(encoding="utf-8"))
