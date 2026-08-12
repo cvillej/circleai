@@ -9,7 +9,9 @@ from typing import Any
 import structlog.contextvars
 from opentelemetry.trace import Status, StatusCode, get_current_span
 
+from circleai.config import get_settings
 from circleai.logging.configure import get_logger
+from circleai.logging.redaction import redact_payload
 
 _ATTR_TOOL = "circleai.tool"
 _ATTR_OK = "circleai.ok"
@@ -58,6 +60,17 @@ def _record_rejection(code: str, message: str, tool_name: str) -> None:
     )
 
 
+def _maybe_log_payload(tool_name: str, kwargs: dict[str, Any]) -> None:
+    settings = get_settings()
+    if settings.log_level.upper() != "DEBUG" or not settings.log_mcp_payload:
+        return
+    _log.debug(
+        "tool_payload",
+        tool=tool_name,
+        args=redact_payload(kwargs),
+    )
+
+
 def _record_exception(exc: BaseException, tool_name: str) -> None:
     span = get_current_span()
     if span.is_recording():
@@ -76,6 +89,7 @@ def with_instrumentation(
     def wrapper(ctx: object, **kwargs: Any) -> dict[str, Any]:
         structlog.contextvars.bind_contextvars(tool=tool_name)
         _set_entry_span_attrs(tool_name, kwargs)
+        _maybe_log_payload(tool_name, kwargs)
         try:
             try:
                 result = handler(ctx, **kwargs)

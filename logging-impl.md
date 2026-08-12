@@ -508,7 +508,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 
 ### L08 — DEBUG payload policy and redaction
 
-- [ ] **L08 — DEBUG payload policy and redaction**
+- [x] **L08 — DEBUG payload policy and redaction**
 
 **Goal:** Safe optional visibility into tool arguments when diagnosing.
 
@@ -531,6 +531,8 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 **Out of scope:** Changing envelope schemas
 
 **Unblocks:** L12 (tests may land partly here)
+
+**Notes:** `redact_payload` in `src/circleai/logging/redaction.py`; `with_instrumentation` emits `tool_payload` at DEBUG only when `CIRCLEAI_LOG_LEVEL=DEBUG` and `CIRCLEAI_LOG_MCP_PAYLOAD=true`. Secrets and `file_bundle` are replaced with `<omitted>`; long strings truncated.
 
 ---
 
@@ -736,7 +738,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 | L05 | OTel TracerProvider + log correlation | **Done** |
 | L06 | `request_id` contextvars | **Done** |
 | L07 | Handler instrumentation (selective logs) | **Done** |
-| L08 | DEBUG payload + redaction | Pending |
+| L08 | DEBUG payload + redaction | **Done** |
 | L09 | Error-handling pass | Pending |
 | L10 | Domain child spans + hotspots | Pending |
 | L11 | Host enforcement structured stderr | Pending |
