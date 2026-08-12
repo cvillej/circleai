@@ -1,4 +1,4 @@
-"""Tests for handler instrumentation (L07, T-AUDIT-01..03)."""
+"""Tests for handler instrumentation (L07/L12, T-AUDIT-01..03, T-CORR-01)."""
 
 from __future__ import annotations
 
@@ -141,6 +141,46 @@ def test_t_audit_02_rejection_emits_warning_and_span_attrs(tmp_path: Path) -> No
     assert attrs["circleai.code"] == "illegal_actor"
     assert attrs["circleai.actor"] == "agent"
     assert attrs["circleai.session_id"] == "sess-1"
+
+
+def test_t_corr_01_rejection_includes_request_and_trace_ids(tmp_path: Path) -> None:
+    """T-CORR-01: instrumented rejection log carries request_id and trace correlation."""
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+
+    configure_logging(_settings(log_dir=tmp_path, log_level="INFO"))
+    tracer = trace.get_tracer("circleai.test")
+
+    def _reject(_ctx: TransitionContext, **_kwargs: Any) -> dict[str, Any]:
+        return {
+            "ok": False,
+            "code": "illegal_actor",
+            "message": "orient requires agent actor",
+        }
+
+    wrapped = _register_like_handler("orient", _reject)
+    ctx = TransitionContext.from_repo(Path("."))
+
+    with tracer.start_as_current_span("tools/call orient") as span:
+        span_context = span.get_span_context()
+        expected_trace_id = format(span_context.trace_id, "032x")
+        expected_span_id = format(span_context.span_id, "016x")
+        result = wrapped(ctx, actor="human", session_id="sess-corr")
+
+    assert result["ok"] is False
+    records = _read_jsonl(tmp_path / "circleai.jsonl")
+    assert len(records) == 1
+    record = records[0]
+    assert record["event"] == "tool_rejected"
+    assert record["request_id"]
+    assert record["trace_id"] == expected_trace_id
+    assert record["span_id"] == expected_span_id
+
+    exported = exporter.get_finished_spans()
+    assert len(exported) == 1
+    assert exported[0].attributes["circleai.request_id"] == record["request_id"]
 
 
 def test_t_audit_03_exception_emits_error_and_reraises(tmp_path: Path) -> None:

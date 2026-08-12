@@ -626,7 +626,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 
 ### L12 — Tests for logging and OTel behavior
 
-- [ ] **L12 — Tests for logging and OTel behavior**
+- [x] **L12 — Tests for logging and OTel behavior**
 
 **Goal:** Lock the signal contract so future chunks do not regress into log spam or secret leakage.
 
@@ -653,6 +653,8 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 **Out of scope:** Full Grafana integration tests
 
 **Unblocks:** L13
+
+**Notes:** Contract tests live under `tests/circleai/test_logging_*.py` plus hook coverage in `tests/circleai/test_host_enforcement.py`: `test_logging_configure.py` (T-LOG-01..03), `test_logging_otel.py` (T-OTEL-02, T-CORR-01 trace injection), `test_logging_context.py` (request_id bind/clear), `test_logging_instrument.py` (T-AUDIT-01..03, T-CORR-01 on wrapped rejection path), `test_logging_redaction.py` (T-RED-01), `test_logging_errors.py` (T-ERR-01), `test_logging_spans.py` (T-SPAN-01). L12 added `test_t_corr_01_rejection_includes_request_and_trace_ids` to lock `request_id` + `trace_id`/`span_id` on instrumented rejection warnings. T-OTEL-01 (live Tempo) remains an operator check from L05.
 
 ---
 
@@ -748,7 +750,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 | L09 | Error-handling pass | **Done** |
 | L10 | Domain child spans + hotspots | **Done** |
 | L11 | Host enforcement structured stderr | **Done** |
-| L12 | Tests | Pending |
+| L12 | Tests | **Done** |
 | L13 | Docs sync | Pending |
 
 ---
