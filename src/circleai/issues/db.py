@@ -11,6 +11,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from circleai.config import get_settings
+from circleai.logging.otel import start_span
 
 _engines: dict[str, Engine] = {}
 _session_factories: dict[str, sessionmaker[Session]] = {}
@@ -147,18 +148,19 @@ def uow_scope(database_url: str | None = None) -> Generator[Session, None, None]
         yield existing
         return
 
-    factory = get_session_factory(database_url)
-    session = factory()
-    token = _ambient_uow_session.set(session)
-    try:
-        yield session
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        _ambient_uow_session.reset(token)
-        session.close()
+    with start_span("circleai.db.uow"):
+        factory = get_session_factory(database_url)
+        session = factory()
+        token = _ambient_uow_session.set(session)
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            _ambient_uow_session.reset(token)
+            session.close()
 
 
 @contextmanager

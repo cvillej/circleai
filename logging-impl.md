@@ -568,7 +568,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 
 ### L10 — Domain child spans and hotspot logs
 
-- [ ] **L10 — Domain child spans and hotspot logs**
+- [x] **L10 — Domain child spans and hotspot logs**
 
 **Goal:** Make Tempo show where time and failures occur inside a tool call.
 
@@ -590,6 +590,8 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 **Out of scope:** Metrics/Prometheus; distributed multi-service tracing beyond this process
 
 **Unblocks:** L11
+
+**Notes:** `get_tracer` / `start_span` in `src/circleai/logging/otel.py`. Child spans: `circleai.db.uow` (`issues/db.py` `uow_scope`), `circleai.git.load` (`git_sor/adapter.py`), `circleai.git.verify` (`workspace/verify.py`), `circleai.plan.mutate` (`plan_integrity/service.py` soft + durable mutate). Tests: `tests/circleai/test_logging_spans.py` (T-SPAN-01).
 
 ---
 
@@ -742,7 +744,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 | L07 | Handler instrumentation (selective logs) | **Done** |
 | L08 | DEBUG payload + redaction | **Done** |
 | L09 | Error-handling pass | **Done** |
-| L10 | Domain child spans + hotspots | Pending |
+| L10 | Domain child spans + hotspots | **Done** |
 | L11 | Host enforcement structured stderr | Pending |
 | L12 | Tests | Pending |
 | L13 | Docs sync | Pending |

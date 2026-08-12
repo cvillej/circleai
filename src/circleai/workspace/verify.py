@@ -7,6 +7,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from circleai.logging.otel import start_span
 from circleai.models.enums import DirtyReason, DirtyState
 from circleai.models.sync import ApplyMode, FileBundleEntry
 from circleai.workspace.checksums import VerifyMismatch, verify_bundle_against_tree
@@ -73,49 +74,50 @@ def verify_pending_apply(
     workspace_store: WorkspaceStore,
 ) -> VerifyOutcome:
     """Verify pending bundle bytes on disk; clear or mark apply_failed."""
-    workspace = workspace_store.find_workspace(repo_root)
-    if workspace is None:
-        return VerifyOutcome(status=VerifyStatus.NOOP)
+    with start_span("circleai.git.verify"):
+        workspace = workspace_store.find_workspace(repo_root)
+        if workspace is None:
+            return VerifyOutcome(status=VerifyStatus.NOOP)
 
-    pending = workspace_store.get_pending_apply(workspace.id)
-    if pending is None:
-        return VerifyOutcome(status=VerifyStatus.NOOP)
+        pending = workspace_store.get_pending_apply(workspace.id)
+        if pending is None:
+            return VerifyOutcome(status=VerifyStatus.NOOP)
 
-    entries = _files_to_entries(pending.files)
-    result = verify_bundle_against_tree(repo_root, entries)
+        entries = _files_to_entries(pending.files)
+        result = verify_bundle_against_tree(repo_root, entries)
 
-    if not result.ok:
-        recovery = _build_apply_failed_recovery(result.mismatches)
-        plan_row = workspace_store.get_plan(workspace.id)
-        plan_document = plan_row.plan_document if plan_row is not None else {}
-        workspace_store.upsert_plan(
-            workspace.id,
-            dirty=DirtyState.CONFLICT.value,
-            dirty_reason=DirtyReason.APPLY_FAILED.value,
-            recovery=recovery,
-            plan_document=plan_document,
-        )
-        return VerifyOutcome(
-            status=VerifyStatus.FAILED,
-            mismatches=result.mismatches,
-            dirty=DirtyState.CONFLICT,
-            dirty_reason=DirtyReason.APPLY_FAILED,
-            recovery=recovery,
-        )
+        if not result.ok:
+            recovery = _build_apply_failed_recovery(result.mismatches)
+            plan_row = workspace_store.get_plan(workspace.id)
+            plan_document = plan_row.plan_document if plan_row is not None else {}
+            workspace_store.upsert_plan(
+                workspace.id,
+                dirty=DirtyState.CONFLICT.value,
+                dirty_reason=DirtyReason.APPLY_FAILED.value,
+                recovery=recovery,
+                plan_document=plan_document,
+            )
+            return VerifyOutcome(
+                status=VerifyStatus.FAILED,
+                mismatches=result.mismatches,
+                dirty=DirtyState.CONFLICT,
+                dirty_reason=DirtyReason.APPLY_FAILED,
+                recovery=recovery,
+            )
 
-    apply_mode = pending.apply_mode
-    workspace_store.clear_pending_apply(workspace.id)
-    bundle = workspace_store.hydrate_from_repo(repo_root)
+        apply_mode = pending.apply_mode
+        workspace_store.clear_pending_apply(workspace.id)
+        bundle = workspace_store.hydrate_from_repo(repo_root)
 
-    target_dirty = _dirty_after_apply(apply_mode)
-    if bundle.plan.dirty != target_dirty:
-        bundle.plan.dirty = target_dirty
-        bundle.plan.dirty_reason = None
-        bundle.plan.recovery = None
-        persist_bundle(workspace_store, repo_root, bundle)
+        target_dirty = _dirty_after_apply(apply_mode)
+        if bundle.plan.dirty != target_dirty:
+            bundle.plan.dirty = target_dirty
+            bundle.plan.dirty_reason = None
+            bundle.plan.recovery = None
+            persist_bundle(workspace_store, repo_root, bundle)
 
-    manifest_row = workspace_store.get_manifest(workspace.id)
-    if manifest_row is not None and manifest_row.revision != bundle.manifest.revision:
-        workspace_store.rehydrate_from_repo(repo_root)
+        manifest_row = workspace_store.get_manifest(workspace.id)
+        if manifest_row is not None and manifest_row.revision != bundle.manifest.revision:
+            workspace_store.rehydrate_from_repo(repo_root)
 
-    return VerifyOutcome(status=VerifyStatus.CLEARED)
+        return VerifyOutcome(status=VerifyStatus.CLEARED)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -18,6 +20,18 @@ if TYPE_CHECKING:
 _SERVICE_NAME = "circleai-mcp"
 _CONFIGURED = False
 _PROVIDER: TracerProvider | None = None
+
+
+def get_tracer() -> trace.Tracer:
+    """Return the CircleAI application tracer (no-op when OTel is disabled)."""
+    return trace.get_tracer("circleai")
+
+
+@contextmanager
+def start_span(name: str) -> Iterator[trace.Span]:
+    """Start a named child span under the current trace context."""
+    with get_tracer().start_as_current_span(name) as span:
+        yield span
 
 
 def add_trace_context(

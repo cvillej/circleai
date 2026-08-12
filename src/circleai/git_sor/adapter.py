@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from circleai.config import CircleAISettings, get_settings
+from circleai.logging.otel import start_span
 from circleai.git_sor.bundle import RepoPlanBundle
 from circleai.git_sor.errors import MergeConflictDetected, NotAGitRepo
 from circleai.git_sor.paths import (
@@ -51,49 +52,50 @@ class GitSorAdapter:
 
     def load(self) -> RepoPlanBundle:
         """Load RepoPlan from the working tree, or return empty plan if absent."""
-        circleai = circleai_root(self._root)
-        if not circleai.is_dir():
-            return RepoPlanBundle.empty()
+        with start_span("circleai.git.load"):
+            circleai = circleai_root(self._root)
+            if not circleai.is_dir():
+                return RepoPlanBundle.empty()
 
-        if self.has_circleai_merge_conflict():
-            msg = "merge conflict markers detected under .circleai/"
-            raise MergeConflictDetected(msg)
+            if self.has_circleai_merge_conflict():
+                msg = "merge conflict markers detected under .circleai/"
+                raise MergeConflictDetected(msg)
 
-        manifest = load_manifest(manifest_path(self._root).read_text(encoding="utf-8"))
-        plan = load_plan(plan_path(self._root).read_text(encoding="utf-8"))
+            manifest = load_manifest(manifest_path(self._root).read_text(encoding="utf-8"))
+            plan = load_plan(plan_path(self._root).read_text(encoding="utf-8"))
 
-        pitches: dict[str, PitchDocument] = {}
-        if pitches_dir(self._root).is_dir():
-            for path in sorted(pitches_dir(self._root).glob("*.md")):
-                doc = load_pitch_document(path.read_text(encoding="utf-8"))
-                pitches[doc.id] = doc
+            pitches: dict[str, PitchDocument] = {}
+            if pitches_dir(self._root).is_dir():
+                for path in sorted(pitches_dir(self._root).glob("*.md")):
+                    doc = load_pitch_document(path.read_text(encoding="utf-8"))
+                    pitches[doc.id] = doc
 
-        approvals: dict[str, Approval] = {}
-        if approvals_dir(self._root).is_dir():
-            for path in sorted(approvals_dir(self._root).glob("*.json")):
-                approval = load_approval(path.read_text(encoding="utf-8"))
-                approvals[approval.id] = approval
+            approvals: dict[str, Approval] = {}
+            if approvals_dir(self._root).is_dir():
+                for path in sorted(approvals_dir(self._root).glob("*.json")):
+                    approval = load_approval(path.read_text(encoding="utf-8"))
+                    approvals[approval.id] = approval
 
-        adrs: dict[str, AdrDocument] = {}
-        if adrs_dir(self._root).is_dir():
-            for path in sorted(adrs_dir(self._root).glob("*.md")):
-                doc = load_adr_document(path.read_text(encoding="utf-8"))
-                adrs[doc.id] = doc
+            adrs: dict[str, AdrDocument] = {}
+            if adrs_dir(self._root).is_dir():
+                for path in sorted(adrs_dir(self._root).glob("*.md")):
+                    doc = load_adr_document(path.read_text(encoding="utf-8"))
+                    adrs[doc.id] = doc
 
-        decisions: dict[str, DecisionEntry] = {}
-        if decisions_dir(self._root).is_dir():
-            for path in sorted(decisions_dir(self._root).glob("*.md")):
-                entry = load_decision_entry(path.read_text(encoding="utf-8"))
-                decisions[entry.id] = entry
+            decisions: dict[str, DecisionEntry] = {}
+            if decisions_dir(self._root).is_dir():
+                for path in sorted(decisions_dir(self._root).glob("*.md")):
+                    entry = load_decision_entry(path.read_text(encoding="utf-8"))
+                    decisions[entry.id] = entry
 
-        return RepoPlanBundle(
-            manifest=manifest,
-            plan=plan,
-            pitches=pitches,
-            approvals=approvals,
-            adrs=adrs,
-            decisions=decisions,
-        )
+            return RepoPlanBundle(
+                manifest=manifest,
+                plan=plan,
+                pitches=pitches,
+                approvals=approvals,
+                adrs=adrs,
+                decisions=decisions,
+            )
 
     def has_circleai_merge_conflict(self) -> bool:
         """Return True if standard merge conflict markers exist under ``.circleai/``."""

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, TypeAlias
 
 from circleai.git_sor.adapter import GitSorAdapter
 from circleai.logging.configure import get_logger
+from circleai.logging.otel import start_span
 from circleai.git_sor.bundle import RepoPlanBundle
 from circleai.git_sor.errors import MergeConflictDetected, SorCommitError
 from circleai.git_sor.legacy import sor_commit, write_working_tree
@@ -76,7 +77,8 @@ class PlanIntegrity:
                 actor=actor,
             )
 
-        mutate(bundle)
+        with start_span("circleai.plan.mutate"):
+            mutate(bundle)
         bundle.plan.dirty = DirtyState.DRAFT_LOCAL
         bundle.plan.dirty_reason = None
         bundle.plan.recovery = None
@@ -128,7 +130,8 @@ class PlanIntegrity:
         bundle.plan.recovery = None
 
         try:
-            mutate(bundle)
+            with start_span("circleai.plan.mutate"):
+                mutate(bundle)
         except Exception as exc:
             _log.error(
                 "mutator_callback_failed",
