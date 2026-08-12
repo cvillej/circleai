@@ -47,7 +47,7 @@ flowchart LR
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/) package manager
 - Git
-- Docker (optional; required only for **issues** via Postgres)
+- Docker (optional; brings up **Postgres** and the **local observability stack** — Loki, Tempo, Grafana, Alloy)
 
 ### Steps
 
@@ -55,13 +55,13 @@ From the CircleAI checkout (or wherever `circleai-mcp` is installed):
 
 ```bash
 cp .env.example .env
-docker compose --env-file .env -f docker/compose.yml up -d   # issues only
+docker compose --env-file .env -f docker/compose.yml up -d   # Postgres + observability
 uv sync --extra dev
 uv run alembic upgrade head                                    # issues schema
 uv run circleai hooks install                                  # trailer/hygiene hook
 ```
 
-**RepoPlan happy path does not require Postgres.** `orient`, bet approval, arm, claim, and complete work with git only. Postgres is for the supporting **issues** store (`bug` / `change` / `feature`).
+**RepoPlan happy path does not require Postgres.** `orient`, bet approval, arm, claim, and complete work with git only. Postgres is for the supporting **issues** store (`bug` / `change` / `feature`) and the MCP working store. The observability stack is optional but recommended when diagnosing MCP tool behavior.
 
 ### Git hooks
 
@@ -107,6 +107,14 @@ If CircleAI is installed in a different checkout than the target repo, point `co
 | `CIRCLEAI_GIT_COMMITTER_NAME` / `CIRCLEAI_GIT_COMMITTER_EMAIL` | Identity for `circleai:` SOR commits (defaults: `CircleAI` / `circleai@local`) |
 | `CIRCLEAI_LEASE_TTL_SECONDS` | SessionClaim TTL (default 4h) |
 | `DATABASE_URL` | Postgres for issues and the MCP working store (non-authoritative cache); required for agent-apply |
+| `CIRCLEAI_LOG_LEVEL` | Root/app log level (default `INFO`; set `DEBUG` while diagnosing) |
+| `CIRCLEAI_LOG_DIR` | Directory for rotating JSONL log files (default `<repo>/logs`; Alloy scrapes this path) |
+| `CIRCLEAI_LOG_TO_STDERR` | Mirror structured logs to stderr (default `true`; never stdout on stdio MCP) |
+| `CIRCLEAI_LOG_MCP_PAYLOAD` | When `true` and level is `DEBUG`, log redacted MCP tool arg summaries (default `false`) |
+| `CIRCLEAI_OTEL_ENABLED` | Export OpenTelemetry spans to Alloy/Tempo (default `true`) |
+| `CIRCLEAI_OTEL_ENDPOINT` | OTLP HTTP endpoint for spans (default `http://localhost:4318`) |
+
+Full comments and defaults: [`.env.example`](../.env.example). Architecture: [design/infra.md](design/infra.md), [logging-impl.md](../logging-impl.md).
 
 `actor` and `session_id` are **not** env vars — the host passes them on each MCP tool call.
 
@@ -133,6 +141,87 @@ After saving MCP config, restart or reload Cursor. You should see CircleAI tools
 `orient`, `pitch_upsert`, `pitch_mark_shaped`, `backlog_upsert`, `propose_gate`, `start_slice`, `complete_slice`, `fail_fast`, `adr_list`, `adr_get`, `issue_create`, `issue_list`, `issue_get`, and human-only tools (`arm_dispatch`, `resolve_gate`, `fix_tree`, `issue_accept`, `issue_complete`).
 
 Human-only tools are registered for the human CLI path; agents must not call them successfully with `actor=agent`.
+
+---
+
+## Observability
+
+CircleAI emits **OpenTelemetry spans** (primary per-request signal) and **structured JSON logs** (warnings, errors, DEBUG). These are separate from the RepoPlan **decision log** in `.circleai/decisions/` (business/HITL audit in git).
+
+Bring up Postgres and the observability stack from the repo root (same command as Install):
+
+```bash
+docker compose --env-file .env -f docker/compose.yml up -d
+```
+
+The MCP server runs on the **host** (stdio to Cursor). Compose aggregates logs and traces only — do not run `circleai-mcp` in Docker for observability.
+
+| Service | Host port | Purpose |
+|---------|-----------|---------|
+| Grafana | `3000` | Explore UI (default login `admin` / `admin`) |
+| Loki | `3100` | Log query API |
+| Alloy OTLP HTTP | `4318` | `CIRCLEAI_OTEL_ENDPOINT` — MCP span export |
+| Alloy OTLP gRPC | `4317` | Alternative OTLP transport |
+| Alloy UI | `12345` | Alloy health / config UI |
+
+Structured logs are written to `<repo>/logs/circleai.jsonl` (and rotated siblings). Alloy bind-mounts the repo `logs/` directory — run MCP from the **same checkout** whose `logs/` path Compose mounts, or set `CIRCLEAI_LOG_DIR` to that absolute path.
+
+**When to use which backend:**
+
+| Backend | Use for |
+|---------|---------|
+| **Tempo** (traces) | Per-tool latency, span hierarchy, outcome attributes (`circleai.ok`, `circleai.code`), child spans (DB/git/mutator) |
+| **Loki** (logs) | Domain rejection warnings, error stacks, DEBUG detail; join to Tempo via `trace_id` in Grafana |
+
+Enable verbose diagnostics:
+
+```bash
+export CIRCLEAI_LOG_LEVEL=DEBUG
+# optional: redacted MCP arg summaries when level is DEBUG
+export CIRCLEAI_LOG_MCP_PAYLOAD=true
+```
+
+Logs go to stderr and JSONL files only — **never stdout** (stdio MCP safety).
+
+### Recipe A — find a tool span in Tempo
+
+1. Ensure the stack is up and `CIRCLEAI_OTEL_ENABLED=true` (default).
+2. Run any MCP tool call — for example:
+
+   ```bash
+   uv run circleai orient
+   ```
+
+   Or invoke tools via Cursor MCP or [MCP Inspector](#optional-mcp-inspector).
+3. Open Grafana at `http://localhost:3000` → **Explore** → **Tempo** data source.
+4. Search recent traces (service `circleai-mcp` or search by span name). Open a trace to see the MCP SDK root span and any child spans.
+
+### Recipe B — find a rejection warning in Loki
+
+1. Ensure the stack is up and logs are flowing to `<repo>/logs/`.
+2. Trigger a domain rejection — for example, call a human-only tool with `actor=agent` via MCP Inspector:
+
+   ```text
+   arm_dispatch(actor=agent, expected_revision=<n>)
+   ```
+
+   Expect `ok:false` with code `illegal_actor` and a warning log event `tool_rejected`.
+3. Open Grafana → **Explore** → **Loki** data source.
+4. Run LogQL:
+
+   ```logql
+   {job="circleai"} | json | event="tool_rejected"
+   ```
+
+   Or filter warnings:
+
+   ```logql
+   {job="circleai"} | json | level="warning"
+   ```
+
+5. Click a log line's `trace_id` to jump to the matching Tempo trace when OTel is enabled.
+
+See [design/infra.md](design/infra.md) for topology and env contract.
 
 ---
 

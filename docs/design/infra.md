@@ -67,7 +67,8 @@ If a value can be reconstructed from the last SOR commit on HEAD, it belongs in 
 | Identity | Host-injected `actor` and `session_id` (trust-the-host); server validates, does not invent |
 | Tool surface | Named transitions from SDLC catalog; rich WorkOrder returns (not CRUD getters) |
 | Concurrency token | `expected_revision` / monotonic revision in `manifest.json` |
-| Logging | Structured logging (**structlog** or stdlib `logging` JSON) — no secrets in logs |
+| Logging | **structlog** + stdlib bridge; JSON to stderr + rotating JSONL under `CIRCLEAI_LOG_DIR`; never stdout; no secrets or `file_bundle` bodies |
+| Observability | OpenTelemetry spans (MCP SDK middleware + child spans) → Alloy OTLP; structured logs scraped to Loki; Grafana Explore joins on `trace_id` |
 | SOR git ops | **subprocess `git`** against the working tree (load/verify on happy path; agent applies bundles and commits SOR); wrap in `GitSorAdapter` |
 | Time / leases | stdlib `datetime` (UTC); SessionClaim default TTL **4h** per SDLC |
 
@@ -86,6 +87,18 @@ PostgresAdapter (optional) → issues / migration / projections / ops
 ```
 
 **Consistency root (agent-apply):** in-memory RepoPlan apply → return `file_bundle` → agent or CLI write + SOR commit → verify → bump revision (PlanIntegrity). Legacy MCP direct-write was removed in S11b; `write_working_tree` / `sor_commit` remain only on human `fix_tree`.
+
+### Observability signal split
+
+Three layers — do not conflate them:
+
+| Signal | Where | Job |
+|--------|-------|-----|
+| **SOR decision log** | `.circleai/decisions/` (ProcessMemory) | Business/HITL audit in git — not an ops log |
+| **Traces (OTel → Tempo)** | Grafana Alloy OTLP receiver | Primary per-request timeline: tool, latency, outcome attrs, child spans |
+| **Diagnostic logs (structlog → Loki)** | `<repo>/logs/*.jsonl` | Warnings (domain rejections), errors (crashes), DEBUG while diagnosing |
+
+Happy-path tool success → span only (no INFO start/end spam). Domain `ok:false` → span attrs + warning log. Unexpected exception → span exception + error log with stack. Operator setup and recipes: [install-configure-use.md](../install-configure-use.md) § Observability. Architecture board: [logging-impl.md](../../logging-impl.md).
 
 ---
 
@@ -120,9 +133,14 @@ flowchart TB
     McpProc[McpServerProcess]
     AgentProc[AgentRuntime]
     Hook[GitHookOrCi]
+    LogsDir["logs/*.jsonl"]
   end
   subgraph compose [DockerCompose]
     PgCont[Postgres16]
+    LokiCont[Loki]
+    TempoCont[Tempo]
+    GrafanaCont[Grafana]
+    AlloyCont[Alloy]
   end
   GitTree[GitWorkingTree]
 
@@ -133,6 +151,14 @@ flowchart TB
   Hook --> GitTree
   McpProc -.->|optional supporting| PgCont
   CursorOrCli -->|human CLI| McpProc
+  McpProc -->|stderr JSON| CursorOrCli
+  McpProc --> LogsDir
+  McpProc -->|OTLP HTTP 4318| AlloyCont
+  LogsDir -->|bind mount scrape| AlloyCont
+  AlloyCont --> LokiCont
+  AlloyCont --> TempoCont
+  GrafanaCont --> LokiCont
+  GrafanaCont --> TempoCont
 ```
 
 | Unit | How it runs | Why |
@@ -140,25 +166,31 @@ flowchart TB
 | **MCP server** | **Host process** by default (stdio to Cursor/IDE) | Stdio pairing is simplest and matches SDLC v1 trust-the-host |
 | **Human CLI** | Host process (`uv run …`) | Same tools, `actor=human` |
 | **Postgres** | **Docker Compose** service | Preferred DB; isolated, matches current repo |
+| **Loki / Tempo / Grafana / Alloy** | **Docker Compose** services | Local observability stack; Alloy scrapes host `logs/` and receives OTLP from MCP |
 | **Git hook** | Host `.git/hooks` or CI job | Companion enforcement; not inside MCP container |
-| **MCP in Docker** | Optional for CI/integration | Mount working tree; use only when stdio/host wiring is solved for that environment |
+| **MCP in Docker** | Optional for CI/integration | Mount working tree; use only when stdio/host wiring is solved for that environment. **Not** used for v1 observability — MCP stays on the host so stdio and log paths stay aligned |
 
-### Compose services (target)
+### Compose services
 
-Keep and extend [`docker/compose.yml`](../../docker/compose.yml):
+[`docker/compose.yml`](../../docker/compose.yml) ships Postgres plus local observability. Configs live under [`docker/observability/`](../../docker/observability/). Alloy bind-mounts the repo [`logs/`](../../logs/) directory read-only.
 
-| Service | Image / build | Purpose |
-|---------|---------------|---------|
-| `postgres` | `postgres:16-alpine` | Supporting DB |
-| `mcp` (optional later) | Build from repo Dockerfile | CI or headless runs with repo volume mount |
+| Service | Image | Purpose |
+|---------|-------|---------|
+| `postgres` | `postgres:16-alpine` | Supporting DB (issues, working store, migration) |
+| `loki` | `grafana/loki:3.4.2` | Log query API (host port `3100`) |
+| `tempo` | `grafana/tempo:2.7.2` | Trace storage (internal; queried via Grafana) |
+| `grafana` | `grafana/grafana:11.5.2` | Explore UI (host port `3000`; default admin/admin) |
+| `alloy` | `grafana/alloy:v1.7.5` | Scrape `logs/*.jsonl` → Loki; OTLP receiver (`4317` gRPC, `4318` HTTP) → Tempo |
 
 v1 developer loop:
 
 ```bash
-docker compose --env-file .env -f docker/compose.yml up -d   # Postgres
+docker compose --env-file .env -f docker/compose.yml up -d   # Postgres + observability
 uv sync --extra dev
-# configure host MCP to: uv run circleai-mcp  (name TBD) with cwd = repo root
+# configure host MCP: uv run circleai-mcp with cwd = repo root
 ```
+
+See [install-configure-use.md](../install-configure-use.md) § Observability for Grafana recipes and env vars.
 
 ---
 
@@ -187,7 +219,9 @@ Share validation code between hook and CI; do not duplicate rules only inside th
 | CLI | `typer` | Human edges |
 | Git | stdlib `subprocess` + `pathlib` | Prefer real git binary over pure-Python commit edge cases |
 | Testing | `pytest`, temp directories / `git init` fixtures | Assert SOR commits and trailers |
-| Containers | Docker Compose v2 | Postgres (+ optional MCP) |
+| Logging | `structlog` | JSONL + stderr; stdlib bridge for dependency loggers |
+| Observability | `opentelemetry-sdk`, `opentelemetry-exporter-otlp` | TracerProvider + OTLP export; `opentelemetry-api` via `mcp` |
+| Containers | Docker Compose v2 | Postgres + Loki + Tempo + Grafana + Alloy (+ optional MCP) |
 
 **Explicitly not in v1 stack:** Redis, Kafka, encrypted object store / sealed vault (SDLC optional later), remote multi-tenant MCP auth, capacity-dial services.
 
@@ -203,6 +237,12 @@ Extend the existing `.env` contract; every runtime variable stays documented in 
 | `CIRCLEAI_REPO_ROOT` | MCP (optional) | Override git toplevel; default = process cwd / detection |
 | `CIRCLEAI_GIT_COMMITTER_NAME` / `EMAIL` | Agent or CLI SOR commits | Configured committer identity for `circleai:` commits |
 | `CIRCLEAI_LEASE_TTL_SECONDS` | MCP | Override default 4h if needed |
+| `CIRCLEAI_LOG_LEVEL` | MCP, CLI, hooks | Root/app log level (default `INFO`; use `DEBUG` while diagnosing) |
+| `CIRCLEAI_LOG_DIR` | MCP, CLI, hooks | Directory for rotating JSONL (default `<repo>/logs`; must match Alloy bind mount) |
+| `CIRCLEAI_LOG_TO_STDERR` | MCP, CLI, hooks | Mirror structured logs to stderr (default `true`; never stdout) |
+| `CIRCLEAI_LOG_MCP_PAYLOAD` | MCP | When `true` and level is `DEBUG`, log redacted tool arg summaries (default `false`) |
+| `CIRCLEAI_OTEL_ENABLED` | MCP, CLI | Install TracerProvider and export spans (default `true`) |
+| `CIRCLEAI_OTEL_ENDPOINT` | MCP, CLI | OTLP HTTP endpoint for spans (default `http://localhost:4318` — Alloy receiver) |
 | Host-provided `actor` / `session_id` | Each MCP call | Not long-lived env secrets; injected per call |
 
 No CircleAI planning secrets in v1 (plaintext SOR).
@@ -230,6 +270,7 @@ No CircleAI planning secrets in v1 (plaintext SOR).
 | Agent runtime | External (Cursor/other); not packaged inside CircleAI except docs/examples |
 | Git working tree | Bind-mounted or native host path; authoritative SOR |
 | Postgres (supporting) | Docker Compose `postgres:16-alpine` |
+| Observability stack | Docker Compose Loki + Tempo + Grafana + Alloy; MCP on host exports OTLP and writes JSONL |
 
 ---
 
@@ -255,6 +296,7 @@ No CircleAI planning secrets in v1 (plaintext SOR).
 | Models/config | Pydantic v2 + pydantic-settings |
 | Human UX | Typer CLI |
 | Enforcement | Shared Python validation in git hook + CI |
-| Containers | Compose for Postgres; MCP on host for stdio (Docker MCP optional for CI) |
+| Logging / observability | **structlog** JSONL + stderr; OTel spans → Alloy → Tempo/Loki; Grafana Explore |
+| Containers | Compose for Postgres + local observability; MCP on host for stdio (Docker MCP optional for CI) |
 
 This stack implements the C4 containers without promoting Postgres to RepoPlan SOR, and reuses the repo’s existing Docker/Postgres/Python foundation for everything that is allowed to live outside git.

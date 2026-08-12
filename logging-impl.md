@@ -2,12 +2,14 @@
 
 Research and executable work board for **structured logging**, **exception/observability signals**, and **local query backends** (Loki + Tempo + Grafana) across the CircleAI MCP server and supporting code.
 
-**This pass (L00):** research and planning only. Implementation chunks (**L01–L13**) are tracked here; no product logging code is implied by freezing this document alone.
+**Board status:** L00–L13 complete. Operator docs: [docs/install-configure-use.md](docs/install-configure-use.md) § Observability, [docs/design/infra.md](docs/design/infra.md).
+
+**This pass (L00):** research and planning only. Implementation chunks (**L01–L13**) are tracked here.
 
 **Normative authority (do not invent process rules):**
 
 - [docs/circleai-sdlc.md](docs/circleai-sdlc.md) — state machines, envelopes, SOR layout
-- [docs/design/infra.md](docs/design/infra.md) — stack choices (structured logging called out; not yet implemented)
+- [docs/design/infra.md](docs/design/infra.md) — stack choices (structlog, OTel, Compose observability)
 - [docs/design/resource-management.md](docs/design/resource-management.md) — request-scoped UoW / session ownership
 - [docs/agent-circleai.md](docs/agent-circleai.md) — agent/host operational rules
 - [sync-impl.md](sync-impl.md) — working store + agent-apply (complete through S12)
@@ -367,7 +369,7 @@ Deps to add: `structlog`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp` (`o
 - Alloy config: scrape host-mounted `logs/` → Loki; OTLP receiver → Tempo
 - Bind-mount repo `logs/` (or documented path) into Alloy
 - Grafana datasources provisioned for Loki + Tempo (trace→log correlation if straightforward)
-- Document ports, `docker compose up`, and example LogQL / TraceQL queries in a short section of this file or `docs/` pointer (full doc sync in L13)
+- Document ports, `docker compose up`, and example LogQL / TraceQL queries in a short section of this file or `docs/` pointer (full doc sync in L13 — see [docs/install-configure-use.md](docs/install-configure-use.md) § Observability and [docs/design/infra.md](docs/design/infra.md))
 - Publish the chosen OTLP endpoint URL/port for `CIRCLEAI_OTEL_ENDPOINT`
 
 **Acceptance:**
@@ -660,7 +662,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 
 ### L13 — Docs sync (infra + operator observability)
 
-- [ ] **L13 — Docs sync**
+- [x] **L13 — Docs sync**
 
 **Goal:** Make the observability contract discoverable for humans and future agents.
 
@@ -751,7 +753,7 @@ With the L04 stack running and `CIRCLEAI_OTEL_ENABLED=true` (default), MCP tool 
 | L10 | Domain child spans + hotspots | **Done** |
 | L11 | Host enforcement structured stderr | **Done** |
 | L12 | Tests | **Done** |
-| L13 | Docs sync | Pending |
+| L13 | Docs sync | **Done** |
 
 ---
 

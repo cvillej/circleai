@@ -50,6 +50,8 @@ flowchart LR
 
 **Product vs SOR commits are always separate (policy A).** Never fold `.circleai/` into a product commit.
 
+**Ops logging vs decision log.** Runtime diagnostics (structured logs under `logs/`, traces in Tempo) are for operators debugging MCP behavior — not the RepoPlan decision log under `.circleai/decisions/`. If you need more detail while diagnosing, operators may set `CIRCLEAI_LOG_LEVEL=DEBUG`; see [install-configure-use.md](install-configure-use.md) § Observability and [design/infra.md](design/infra.md).
+
 ---
 
 ## How MCP supports the SDLC
