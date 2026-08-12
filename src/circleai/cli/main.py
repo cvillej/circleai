@@ -241,6 +241,35 @@ def issue_complete_cmd(
     _exit_on_failure(result)
 
 
+@app.command("migrate-shapeup")
+def migrate_shapeup_cmd(
+    dump: Path = typer.Argument(..., help="Path to Shape Up pg_dump SQL file."),
+    repo: Path = typer.Option(..., "--repo", help="Target git repo root to write .circleai/."),
+    commit: bool = typer.Option(
+        False,
+        "--commit",
+        help="Create one SOR git commit for .circleai/ after writing files.",
+    ),
+) -> None:
+    """One-way migration: Shape Up Postgres dump → .circleai/ RepoPlan (C16)."""
+    from circleai.migration.write import migrate_shapeup_to_repo
+
+    if not dump.is_file():
+        typer.echo(f"Dump file not found: {dump}", err=True)
+        raise typer.Exit(code=1)
+    if not (repo / ".git").exists():
+        typer.echo(f"Not a git repository: {repo}", err=True)
+        raise typer.Exit(code=1)
+
+    bundle = migrate_shapeup_to_repo(dump, repo, commit=commit)
+    typer.echo(
+        f"Migrated {len(bundle.plan.pitches)} pitches to {repo / '.circleai'} "
+        f"(revision {bundle.manifest.revision}, active={bundle.plan.pitch_queue[0]})"
+    )
+    if commit and bundle.manifest.last_sor_sha:
+        typer.echo(f"SOR commit: {bundle.manifest.last_sor_sha}")
+
+
 @hooks_app.command("install")
 def hooks_install_cmd(
     repo: Path | None = _repo_option(),

@@ -96,6 +96,12 @@ uv run repomagic-shapeup next
 
 Optional one-way migration from Shape Up Postgres to `.circleai/` is tracked as C16 in [impl-plan.md](impl-plan.md).
 
+```bash
+uv run circleai migrate-shapeup backup/circleai_20260809_191146.sql --repo /path/to/repomagic --commit
+```
+
+See [docs/shapeup-to-circleai.md](docs/shapeup-to-circleai.md).
+
 ## Import Shape Up data
 
 After migrating an empty database, restore shapeup data exported from repomagic:

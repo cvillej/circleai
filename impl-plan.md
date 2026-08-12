@@ -769,7 +769,7 @@ flowchart LR
 
 ### C16 — Shape Up → `.circleai/` migration (optional)
 
-- [ ] **C16 — Shape Up → `.circleai/` migration (optional)**
+- [x] **C16 — Shape Up → `.circleai/` migration (optional)**
 
 **Goal:** One-way export/transform from Shape Up Postgres into git SOR. Not required for MCP happy path.
 
@@ -830,4 +830,4 @@ v1 is done when **C00, C00b, C01–C15, and C11b** are checked off and:
 - [x] C13 — Host enforcement
 - [x] C14 — Contract tests
 - [x] C15 — Agent / host docs
-- [ ] C16 — Shape Up migration (optional)
+- [x] C16 — Shape Up migration (optional)
