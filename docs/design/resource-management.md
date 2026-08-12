@@ -2,9 +2,9 @@
 
 **Resource contention is a first-class architectural concern** for the MCP working store and issues DB — in production and in tests. This document states the required model, how client agents call MCP, what mature systems already do, and what CircleAI must implement.
 
-**Related:** [infra.md](./infra.md), [ddd.md](./ddd.md), [c4-design.md](./c4-design.md), [sync-impl.md](../../sync-impl.md).
+**Related:** [infra.md](./infra.md), [ddd.md](./ddd.md), [c4-design.md](./c4-design.md), [circleai-sdlc.md](../circleai-sdlc.md).
 
-**Status:** Normative design. Implementation tracks via [sync-impl.md](../../sync-impl.md) chunks **RM01–RM04** (required before S11c). See [Phased checklist](#9-phased-implementation-checklist).
+**Status:** Normative design. **RM01–RM04** implemented. See [Phased checklist](#9-phased-implementation-checklist).
 
 ---
 
@@ -226,7 +226,7 @@ Do **not** wait for that product change to implement workspace-keyed locking and
 
 ## 9. Phased implementation checklist
 
-Executable board: [sync-impl.md](../../sync-impl.md) (**RM01–RM04**). Do not start S11c until those chunks pass acceptance. Checkboxes below mirror the board; mark done on the board when acceptance passes.
+Implementation checklist (**RM01–RM04** complete):
 
 | Design phase | Board chunk | Scope |
 |--------------|-------------|--------|
@@ -237,10 +237,10 @@ Executable board: [sync-impl.md](../../sync-impl.md) (**RM01–RM04**). Do not s
 
 ### P0 → RM01 — Stabilizers (unblocks multi-process safety)
 
-- [ ] Process-scoped shared Engine + `sessionmaker` in `circleai.issues.db` (**RM01**)
-- [ ] `lock_timeout` + `statement_timeout` on checkout (**RM01**)
-- [ ] Pytest session-scoped advisory (or file) lease before migrate/TRUNCATE (**RM01**)
-- [ ] Clear error when a second process contends for the test lease (**RM01**)
+- [x] Process-scoped shared Engine + `sessionmaker` in `circleai.issues.db` (**RM01**)
+- [x] `lock_timeout` + `statement_timeout` on checkout (**RM01**)
+- [x] Pytest session-scoped advisory (or file) lease before migrate/TRUNCATE (**RM01**)
+- [x] Clear error when a second process contends for the test lease (**RM01**)
 
 ### P1 → RM02 + RM03 — Request UoW (production correctness)
 
@@ -289,12 +289,10 @@ Executable board: [sync-impl.md](../../sync-impl.md) (**RM01–RM04**). Do not s
 | [`src/circleai/workspace/models.py`](../../src/circleai/workspace/models.py) | `repo_workspace.repo_root` unique — isolation key |
 | [`tests/conftest.py`](../../tests/conftest.py) | TRUNCATE + lease |
 | [`docs/design/infra.md`](./infra.md) | Stdio MCP per working tree; shared Postgres |
-| [`sync-impl.md`](../../sync-impl.md) | Board chunks **RM01–RM04** before S11c |
+| [`docs/circleai-sdlc.md`](../circleai-sdlc.md) | Agent-apply and working-store contract |
 
 ---
 
 ## 12. Summary
 
-Client agents already imply **multiple MCP processes sharing one Postgres**. Supporting two agents on different repos is a **current** requirement; multiple agents on one repo is a **planned** growth case. Neither needs a new invention: implement the standard **Engine-per-process + Session-per-request UoW + workspace-row locking + Postgres timeouts**, keep domain optimism for RepoPlan, and make tests bind or lease — never dual-session hack. Sequential “two scopes” production code is debt, not a design we stand behind.
-
-Implement via sync-impl **RM01 → RM02 → RM03 → RM04**, then resume **S11c**.
+Client agents already imply **multiple MCP processes sharing one Postgres**. Supporting two agents on different repos is a **current** requirement; multiple agents on one repo is a **planned** growth case. Neither needs a new invention: implement the standard **Engine-per-process + Session-per-request UoW + workspace-row locking + Postgres timeouts**, keep domain optimism for RepoPlan, and make tests bind or lease — never dual-session hack. Sequential “two scopes” production code is debt, not a design we stand behind. **RM01–RM04** are implemented.

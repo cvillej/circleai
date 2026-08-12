@@ -47,7 +47,7 @@ Issue lifecycle does not write to `.circleai/`. If Postgres is unavailable, issu
 Authoritative plan state is **git only** under `.circleai/`:
 
 - Pitches, slices, approvals, dispatch, ADRs, decision log, revision/manifest
-- Never treat Postgres as **authoritative** plan state (MCP may use a non-authoritative working cache; see [sync-impl.md](../sync-impl.md))
+- Never treat Postgres as **authoritative** plan state (MCP may use a non-authoritative working cache; see [circleai-sdlc.md](circleai-sdlc.md))
 
 ### Apply protocol
 

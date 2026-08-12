@@ -98,7 +98,7 @@ Three layers — do not conflate them:
 | **Traces (OTel → Tempo)** | Grafana Alloy OTLP receiver | Primary per-request timeline: tool, latency, outcome attrs, child spans |
 | **Diagnostic logs (structlog → Loki)** | `<repo>/logs/*.jsonl` | Warnings (domain rejections), errors (crashes), DEBUG while diagnosing |
 
-Happy-path tool success → span only (no INFO start/end spam). Domain `ok:false` → span attrs + warning log. Unexpected exception → span exception + error log with stack. Operator setup and recipes: [install-configure-use.md](../install-configure-use.md) § Observability. Architecture board: [logging-impl.md](../../logging-impl.md).
+Happy-path tool success → span only (no INFO start/end spam). Domain `ok:false` → span attrs + warning log. Unexpected exception → span exception + error log with stack. Operator setup and recipes: [install-configure-use.md](../install-configure-use.md) § Observability.
 
 ---
 
@@ -115,7 +115,7 @@ Happy-path tool success → span only (no INFO start/end spam). Domain `ok:false
 | Shape Up schema / CLI predecessor | Yes (existing) | Not CircleAI SOR; migration source |
 | Shape Up → `.circleai/` migration tooling | Yes | One-way export/transform into git SOR |
 | Optional projection of plan for SQL queries | Later | Must rebuild from git; never win over SOR |
-| MCP working store (session/cache) | Yes (sync pivot) | Non-authoritative; rehydrate from git on conflict; see [sync-impl.md](../../sync-impl.md) |
+| MCP working store (session/cache) | Yes (agent-apply) | Non-authoritative; rehydrate from git on conflict; see [circleai-sdlc.md](../circleai-sdlc.md) |
 | Issues (schema `circleai`) | Yes | Orthogonal to RepoPlan; see issues module |
 | MCP auth / multi-tenant | No | Out of v1 |
 | Authoritative pitch/slice/approval state | **No** | Violates SDLC “Explicitly out: External DB as CircleAI SOR” |

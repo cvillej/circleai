@@ -114,7 +114,7 @@ If CircleAI is installed in a different checkout than the target repo, point `co
 | `CIRCLEAI_OTEL_ENABLED` | Export OpenTelemetry spans to Alloy/Tempo (default `true`) |
 | `CIRCLEAI_OTEL_ENDPOINT` | OTLP HTTP endpoint for spans (default `http://localhost:4318`) |
 
-Full comments and defaults: [`.env.example`](../.env.example). Architecture: [design/infra.md](design/infra.md), [logging-impl.md](../logging-impl.md).
+Full comments and defaults: [`.env.example`](../.env.example). Architecture: [design/infra.md](design/infra.md).
 
 `actor` and `session_id` are **not** env vars — the host passes them on each MCP tool call.
 
@@ -514,13 +514,12 @@ uv run circleai issue complete <id> --fixed-in-release 0.2.0
 uv run circleai issue list --target-release 0.2.0
 ```
 
-See [release-impl.md](../release-impl.md) for the full contract and [install-impl.md](../install-impl.md) for Cursor plugin distribution.
+See [install-impl.md](../install-impl.md) for Cursor plugin distribution.
 
 ---
 
 ## Further reading
 
-- [release-impl.md](../release-impl.md) — unified versioning and release cut
 - [install-impl.md](../install-impl.md) — Cursor plugin distribution work board
 - [agent-circleai.md](agent-circleai.md) — agent MUST/MUST NOT rules
 - [circleai-sdlc.md](circleai-sdlc.md) — state machines and WorkOrder priority

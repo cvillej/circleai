@@ -78,4 +78,4 @@ Durable mutators return a `file_bundle` covering `plan.json`, related markdown/J
 
 ## Out of scope here
 
-Git adapter I/O (C02), domain transitions, MCP tools, authoritative Postgres RepoPlan tables (non-authoritative working store is allowed; see [sync-impl.md](../../../sync-impl.md)).
+Git adapter I/O (C02), domain transitions, MCP tools, authoritative Postgres RepoPlan tables (non-authoritative working store is allowed; see [docs/circleai-sdlc.md](../../../docs/circleai-sdlc.md)).

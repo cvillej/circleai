@@ -334,6 +334,5 @@ Use this doc + MCP server `instructions` + [agent-circleai.md](agent-circleai.md
 | [agent-circleai.md](agent-circleai.md) | Operational MUST/MUST NOT, apply protocol |
 | [circleai-sdlc.md](circleai-sdlc.md) | Normative state machines and transition tables |
 | [install-configure-use.md](install-configure-use.md) | Install, Cursor MCP wiring, first-use walkthrough |
-| [sync-impl.md](../sync-impl.md) | Agent-apply pivot implementation board |
 | [design/infra.md](design/infra.md) | Stack and developer loop |
 | [../src/circleai/git_sor/LAYOUT.md](../src/circleai/git_sor/LAYOUT.md) | On-disk `.circleai/` layout |

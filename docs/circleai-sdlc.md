@@ -237,7 +237,7 @@ stateDiagram-v2
 | `transition_failed` | `retry_transition` — SOR commit did not land; recovery steps present |
 | `apply_failed` | apply guidance — tree bytes ≠ pending `file_bundle`; re-apply or `fix_tree` |
 
-**Rules:** Only `transition_pending` and `conflict` block further **transitions**. `draft_local` does not. `transition_pending` covers pending agent apply/verify as well as failed SOR commit. Failed apply verify MUST set `conflict` with `dirty_reason=apply_failed`. Failed transition commit MUST leave recoverable `transition_pending` with `recovery` steps and `dirty_reason=transition_failed`. Soft vs durable apply classes: see [sync-impl.md](../sync-impl.md) § Soft draft vs durable transition.
+**Rules:** Only `transition_pending` and `conflict` block further **transitions**. `draft_local` does not. `transition_pending` covers pending agent apply/verify as well as failed SOR commit. Failed apply verify MUST set `conflict` with `dirty_reason=apply_failed`. Failed transition commit MUST leave recoverable `transition_pending` with `recovery` steps and `dirty_reason=transition_failed`. Soft vs durable apply classes: see **Success envelope** below (`apply_mode`).
 
 ---
 
@@ -699,7 +699,7 @@ The host **git repo is the source of record**. Each per-repo MCP server loads an
 | Failure | Failed apply verify → `conflict` + `apply_failed`; failed SOR commit → `transition_pending` + `transition_failed` + recovery; no success if not durable |
 | Publish | Human push; not required for local `complete_slice` success |
 
-Full envelope field definitions: [sync-impl.md](../sync-impl.md) § Envelope extensions.
+Full envelope field definitions: see **Success envelope** below.
 
 ### Product commits vs SOR commits
 
@@ -766,7 +766,7 @@ Failed actor/guard/SOR attempts return:
 
 Mutators and `orient` return at least: `ok`, `revision`, `dirty`, `dirty_reason` (nullable), `work_order` (orient always; mutators return next WorkOrder after transition).
 
-Mutators that change plan material MAY also return sync fields (see [sync-impl.md](../sync-impl.md) § Envelope extensions):
+Mutators that change plan material MAY also return sync fields:
 
 | Field | Meaning |
 |-------|---------|
