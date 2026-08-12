@@ -81,7 +81,7 @@ Every `orient` returns a **SuccessEnvelope** with a WorkOrder. Do what it says. 
 |-------|------|-------|
 | `actor` | All mutators | `agent` (host-supplied; never spoof `human`) |
 | `expected_revision` | Durable mutators | From latest `orient` |
-| `session_id` | `start_slice`, `complete_slice`, `fail_fast` | Stable host-provided id |
+| `session_id` | `start_slice`, `complete_slice`, `fail_fast` | Copy from WorkOrder args (`orient` mints one for `start_slice`; active session uses claim `holder` for complete/fail_fast) |
 
 Reads (`orient`, `adr_list`, `adr_get`, `issue_list`, `issue_get`) may omit `actor`.
 
@@ -100,7 +100,7 @@ MCP alone cannot stop arbitrary file edits. Pair with:
 
 - Call `orient` before product implementation.
 - Follow WorkOrder action exactly.
-- Send `actor=agent` on mutators; `session_id` on session tools.
+- Send `actor=agent` on mutators; pass `session_id` from WorkOrder args on session tools (do not invent your own for `start_slice`).
 - Apply `file_bundle` bytes exactly when returned.
 - Commit SOR separately when `commit_reminder` is present.
 - Use `CircleAI-Slice: <slice_id>` trailer on the product commit that closes a slice.

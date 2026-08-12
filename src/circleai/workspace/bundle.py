@@ -46,7 +46,7 @@ def _file_bundle_entry(path: Path, repo_root: Path, content: str) -> FileBundleE
 
 
 def render_file_bundle(bundle: RepoPlanBundle, repo_root: Path) -> list[FileBundleEntry]:
-    """Render a bundle to file entries mirroring ``GitSorAdapter.write_working_tree``."""
+    """Render a bundle to file entries for agent apply."""
     entries: list[FileBundleEntry] = []
     hash_sources: list[tuple[Path, str]] = []
 

@@ -176,9 +176,11 @@ def test_fix_tree_appends_escape_hatch_repair_in_same_sor_commit(
     write_tree_legacy(temp_git_repo, bundle)
     rehydrate_store(temp_git_repo, workspace_store)
 
-    result = finish(temp_git_repo, workspace_store, integrity.fix_tree(actor=Actor.HUMAN))
-
+    result = integrity.fix_tree(actor=Actor.HUMAN)
     assert result.ok is True
+    assert result.file_bundle is not None
+    finish(temp_git_repo, workspace_store, result)
+
     assert result.revision == 2
 
     reloaded = GitSorAdapter(repo_root=temp_git_repo).load()

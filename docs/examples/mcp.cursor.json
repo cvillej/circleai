@@ -3,7 +3,10 @@
     "circleai": {
       "command": "uv",
       "args": ["run", "circleai-mcp"],
-      "cwd": "/absolute/path/to/your/repo"
+      "cwd": "/absolute/path/to/your/repo",
+      "env": {
+        "DATABASE_URL": "postgresql+psycopg://circleai:circleai@localhost:15433/circleai"
+      }
     }
   }
 }

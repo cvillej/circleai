@@ -9,8 +9,7 @@ from circleai.git_sor.adapter import GitSorAdapter
 from circleai.logging.configure import get_logger
 from circleai.logging.otel import start_span
 from circleai.git_sor.bundle import RepoPlanBundle
-from circleai.git_sor.errors import MergeConflictDetected, SorCommitError
-from circleai.git_sor.legacy import sor_commit, write_working_tree
+from circleai.git_sor.errors import MergeConflictDetected
 from circleai.git_sor.paths import circleai_root, manifest_path, plan_path
 from circleai.models.enums import Actor, DirtyReason, DirtyState, RejectionCode
 from circleai.models.envelopes import RejectionEnvelope, SuccessEnvelope
@@ -178,7 +177,8 @@ class PlanIntegrity:
         expected_revision: int | None = None,
         force_sor: bool = True,
     ) -> SuccessEnvelope | RejectionEnvelope:
-        """Human-only escape hatch: repair tree after conflict and return to clean."""
+        """Human-only escape hatch: return file_bundle to repair conflict dirty state."""
+        _ = force_sor  # API compat; SOR commit is always host-applied via file_bundle.
         if actor != Actor.HUMAN:
             bundle = self._load_bundle()
             return RejectionEnvelope(
@@ -189,6 +189,12 @@ class PlanIntegrity:
                 dirty=bundle.plan.dirty,
                 dirty_reason=bundle.plan.dirty_reason,
             )
+
+        workspace_rejection = self._require_workspace_store(actor=actor)
+        if workspace_rejection is not None:
+            return workspace_rejection
+
+        self._lock_workspace_for_write()
 
         if self._adapter.has_circleai_merge_conflict():
             bundle = self._load_bundle()
@@ -206,9 +212,13 @@ class PlanIntegrity:
             )
 
         bundle = self._load_bundle()
-
-        if expected_revision is not None and bundle.manifest.revision != expected_revision:
-            return self._reject_stale_revision(bundle, expected_revision, actor=actor)
+        revision = (
+            expected_revision
+            if expected_revision is not None
+            else bundle.manifest.revision
+        )
+        if bundle.manifest.revision != revision:
+            return self._reject_stale_revision(bundle, revision, actor=actor)
 
         if bundle.plan.dirty != DirtyState.CONFLICT:
             return RejectionEnvelope(
@@ -220,47 +230,25 @@ class PlanIntegrity:
                 dirty_reason=bundle.plan.dirty_reason,
             )
 
+        from_revision = bundle.manifest.revision
+        with start_span("circleai.plan.mutate"):
+            record_escape_hatch_repair(
+                bundle,
+                body="Human escape-hatch repair cleared conflict state",
+                payload={"actor": actor.value},
+            )
+
+        next_revision = from_revision + 1
         bundle.plan.dirty = DirtyState.CLEAN
         bundle.plan.dirty_reason = None
         bundle.plan.recovery = None
-        record_escape_hatch_repair(
+        bundle.manifest.revision = next_revision
+
+        return self._success_with_pending_apply(
             bundle,
-            body="Human escape-hatch repair cleared conflict state",
-            payload={"actor": actor.value},
+            action="fix_tree",
+            apply_mode=ApplyMode.DURABLE_TRANSITION,
         )
-        write_working_tree(self._adapter, bundle)
-
-        if force_sor:
-            from_revision = bundle.manifest.revision
-            next_revision = from_revision + 1
-            bundle.manifest.revision = next_revision
-            write_working_tree(self._adapter, bundle)
-            try:
-                sha = sor_commit(self._adapter, action="fix_tree", revision=next_revision)
-            except SorCommitError as exc:
-                _log.error(
-                    "sor_commit_failed",
-                    action="fix_tree",
-                    from_revision=from_revision,
-                    exc_info=exc,
-                )
-                bundle.manifest.revision = from_revision
-                bundle.plan.dirty = DirtyState.CONFLICT
-                bundle.plan.dirty_reason = DirtyReason.MERGE_CONFLICT
-                write_working_tree(self._adapter, bundle)
-                return RejectionEnvelope(
-                    code=RejectionCode.SOR_COMMIT_FAILED,
-                    message=str(exc),
-                    actor=actor,
-                    revision=from_revision,
-                    dirty=bundle.plan.dirty,
-                    dirty_reason=bundle.plan.dirty_reason,
-                )
-            bundle.manifest.last_sor_sha = sha
-            if self._workspace_store is not None:
-                persist_bundle(self._workspace_store, self._adapter.root, bundle)
-
-        return self._success(bundle)
 
     def _lock_workspace_for_write(self) -> None:
         assert self._workspace_store is not None

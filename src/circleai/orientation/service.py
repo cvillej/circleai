@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from uuid import uuid4
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -336,8 +337,11 @@ def _project_work_order(
             include_pack=include_pack,
             warnings=warnings,
             action=WorkOrderAction.START_SLICE,
-            args={"slice_id": plan.dispatch.armed_slice_id},
-            rationale="Dispatch is armed; agent may start_slice",
+            args={
+                "slice_id": plan.dispatch.armed_slice_id,
+                "session_id": str(uuid4()),
+            },
+            rationale="Dispatch is armed; agent may start_slice with session_id from WorkOrder args",
         )
 
     if has_blocking_approval(bundle):

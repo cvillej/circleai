@@ -69,7 +69,8 @@ flowchart TB
   Instr --> Agent
   Pack --> Agent
   Tools --> PI
-  PI -->|"writes + sor_commit today"| Sor
+  PI -->|"file_bundle"| AgentApply[AgentOrCliApply]
+  AgentApply --> Sor
   Agent --> Product
   GitHook --> Product
   GitHook --> Sor
@@ -121,7 +122,7 @@ Tool discovery: MCP `tools/list`. Canonical set asserted in [`tests/circleai/tes
 
 [`envelope_to_dict`](src/circleai/transition_api/serialize.py) serializes: `ok`, `revision`, `dirty`, `dirty_reason`, `work_order`, `file_bundle`, `apply_mode`, `commit_reminder`, `bundle_hash`, `pending_apply`, and rejection fields.
 
-**Runtime write path (post-S11):** [`PlanIntegrity`](src/circleai/plan_integrity/service.py) mutates the PG working store and returns `file_bundle`; the agent or CLI applies bytes and commits SOR. Legacy `write_working_tree` / `sor_commit` remain only on human `fix_tree`.
+**Runtime write path:** [`PlanIntegrity`](src/circleai/plan_integrity/service.py) mutates the PG working store and returns `file_bundle`; the agent or human CLI applies bytes and commits SOR. The MCP process never writes `.circleai/` directly.
 
 ### Three enforcement layers (different jobs)
 

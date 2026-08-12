@@ -5,7 +5,8 @@
       "args": ["run", "--directory", "${CIRCLEAI_INSTALL}", "circleai-mcp"],
       "cwd": "${workspaceFolder}",
       "env": {
-        "CIRCLEAI_EXPECTED_VERSION": "0.1.0"
+        "CIRCLEAI_EXPECTED_VERSION": "0.1.0",
+        "DATABASE_URL": "postgresql+psycopg://circleai:circleai@localhost:15433/circleai"
       }
     }
   }

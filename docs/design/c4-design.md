@@ -228,7 +228,7 @@ flowchart TB
 | **Knowledge** | Knowledge | ADR registry after human-approved create; `adr_list` / `adr_get` consult |
 | **ProcessMemory** | ProcessMemory | Append-only decision log on required process events |
 | **PlanIntegrity** | PlanIntegrity | Dirty / dirty_reason; revision; soft draft vs durable mutator; recovery; escape hatch coordination |
-| **GitSorAdapter** | Git SOR (infra) | Load `.circleai/`; verify tree bytes; legacy write/commit only on human `fix_tree` |
+| **GitSorAdapter** | Git SOR (infra) | Load `.circleai/`; verify tree bytes; production code does not write the tree |
 
 ### Consistency rule
 

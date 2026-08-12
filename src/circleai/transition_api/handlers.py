@@ -570,11 +570,12 @@ def handle_fix_tree(
     assert parsed_actor is not None
     if reject := _reject_human_only(ctx, parsed_actor, "fix_tree"):
         return reject
-    result = ctx.integrity.fix_tree(
-        actor=parsed_actor,
-        expected_revision=expected_revision,
-        force_sor=force_sor,
-    )
+    with workspace_integrity_scope(ctx) as integrity:
+        result = integrity.fix_tree(
+            actor=parsed_actor,
+            expected_revision=expected_revision,
+            force_sor=force_sor,
+        )
     return _mutator_response(ctx, result)
 
 

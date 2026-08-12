@@ -20,6 +20,7 @@ from circleai.workspace.store import WorkspaceStore
 from circleai.workspace.verify import VerifyStatus, verify_pending_apply
 from sync_test_helpers import (
     apply_envelope,
+    finish,
     finish_envelope,
     integrity_with_store,
     seed_sor,
@@ -335,10 +336,9 @@ def test_fix_tree_human_clears_conflict_and_commits(
     workspace_store.rehydrate_from_repo(temp_git_repo)
 
     result = integrity.fix_tree(actor=Actor.HUMAN)
-
     assert result.ok is True
-    assert result.revision == 2
-    assert result.dirty == DirtyState.CLEAN
+    assert result.file_bundle is not None
+    finish(temp_git_repo, workspace_store, result)
 
     reloaded = integrity._load_bundle()
     assert reloaded.plan.dirty == DirtyState.CLEAN

@@ -1,4 +1,4 @@
-"""GitSorAdapter — load ``.circleai/`` via real git (read path; writes in legacy.py)."""
+"""GitSorAdapter — load and verify ``.circleai/`` via real git (read-only in production)."""
 
 from __future__ import annotations
 

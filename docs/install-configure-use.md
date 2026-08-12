@@ -55,13 +55,20 @@ From the CircleAI checkout (or wherever `circleai-mcp` is installed):
 
 ```bash
 cp .env.example .env
+docker volume create docker_circleai_pgdata   # first time only
 docker compose --env-file .env -f docker/compose.yml up -d   # Postgres + observability
 uv sync --extra dev
-uv run alembic upgrade head                                    # issues schema
+uv run alembic upgrade head                                    # working store + issues schema
 uv run circleai hooks install                                  # trailer/hygiene hook
 ```
 
-**RepoPlan happy path does not require Postgres.** `orient`, bet approval, arm, claim, and complete work with git only. Postgres is for the supporting **issues** store (`bug` / `change` / `feature`) and the MCP working store. The observability stack is optional but recommended when diagnosing MCP tool behavior.
+**Postgres is required for agent work.** `DATABASE_URL` powers the MCP working store and issues schema. Mutators reject without it. `orient` can run read-only without Postgres for a smoke check, but shaping, claims, and apply need Compose up and `uv run alembic upgrade head`.
+
+First-time Docker volume (if `docker compose up` fails on missing volume):
+
+```bash
+docker volume create docker_circleai_pgdata
+```
 
 ### Git hooks
 
@@ -91,13 +98,16 @@ Copy [examples/mcp.cursor.json](examples/mcp.cursor.json) into your Cursor MCP s
     "circleai": {
       "command": "uv",
       "args": ["run", "circleai-mcp"],
-      "cwd": "/absolute/path/to/your/repo"
+      "cwd": "/absolute/path/to/your/repo",
+      "env": {
+        "DATABASE_URL": "postgresql+psycopg://circleai:circleai@localhost:15433/circleai"
+      }
     }
   }
 }
 ```
 
-If CircleAI is installed in a different checkout than the target repo, point `command`/`args` at that install but keep `cwd` on the **target repo**. Alternatively set `CIRCLEAI_REPO_ROOT` in the server environment to the target repo root.
+If CircleAI is installed in a different checkout than the target repo, point `command`/`args` at that install but keep `cwd` on the **target repo**. Set `DATABASE_URL` in MCP `env` (see example above). CircleAI also loads `<circleai-checkout>/.env` when present via pydantic-settings.
 
 ### 2. Environment variables
 
@@ -106,7 +116,7 @@ If CircleAI is installed in a different checkout than the target repo, point `co
 | `CIRCLEAI_REPO_ROOT` | Override git toplevel when process cwd is not the target repo |
 | `CIRCLEAI_GIT_COMMITTER_NAME` / `CIRCLEAI_GIT_COMMITTER_EMAIL` | Identity for `circleai:` SOR commits (defaults: `CircleAI` / `circleai@local`) |
 | `CIRCLEAI_LEASE_TTL_SECONDS` | SessionClaim TTL (default 4h) |
-| `DATABASE_URL` | Postgres for issues and the MCP working store (non-authoritative cache); required for agent-apply |
+| `DATABASE_URL` | Postgres working store + issues; **required** for MCP mutators (`circleai-mcp` exits if unset) |
 | `CIRCLEAI_LOG_LEVEL` | Root/app log level (default `INFO`; set `DEBUG` while diagnosing) |
 | `CIRCLEAI_LOG_DIR` | Directory for rotating JSONL log files (default `<repo>/logs`; Alloy scrapes this path) |
 | `CIRCLEAI_LOG_TO_STDERR` | Mirror structured logs to stderr (default `true`; never stdout on stdio MCP) |
@@ -308,7 +318,7 @@ uv run circleai arm-dispatch --expected-revision <n>
 Call `orient` again — action should be `start_slice`.
 
 ```text
-start_slice(actor=agent, expected_revision=<n>, slice_id="s1", session_id="<host-session-id>")
+start_slice(actor=agent, expected_revision=<n>, slice_id="s1", session_id="<from-work-order>")
 ```
 
 Implement the slice in the product tree. Create a **product commit** with the suggested trailer:
@@ -320,7 +330,7 @@ CircleAI-Slice: s1
 Then complete:
 
 ```text
-complete_slice(actor=agent, expected_revision=<n>, slice_id="s1", session_id="<host-session-id>")
+complete_slice(actor=agent, expected_revision=<n>, slice_id="s1", session_id="<from-work-order-or-claim>")
 ```
 
 ### 4. After complete

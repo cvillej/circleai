@@ -111,6 +111,7 @@ def test_orient_dispatch_armed_start_slice(temp_git_repo: Path, workspace_store:
     work_order = _work_order(temp_git_repo, workspace_store)
     assert work_order.action == WorkOrderAction.START_SLICE
     assert work_order.args['slice_id'] == 's1'
+    assert work_order.args.get('session_id')
 
 def test_orient_blocking_approval_outranks_await_dispatch(temp_git_repo: Path, workspace_store: WorkspaceStore) -> None:
     integrity = seed_sor(temp_git_repo, workspace_store)

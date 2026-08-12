@@ -14,7 +14,15 @@ uv run alembic upgrade head
 uv run circleai hooks install
 ```
 
-Postgres is required for **issues** (bug / change / feature). The RepoPlan happy path (`orient`, arm, claim, complete) does not require Postgres to be up.
+Postgres (`DATABASE_URL`) is **required** for MCP mutators and the working store. Bring up Compose and migrate before running `circleai-mcp`:
+
+```bash
+docker volume create docker_circleai_pgdata   # first time only
+docker compose --env-file .env -f docker/compose.yml up -d
+uv run alembic upgrade head
+```
+
+`orient` alone can run without Postgres for a read-only smoke check, but agents need `DATABASE_URL` for shaping, claims, and apply.
 
 ## Human CLI
 

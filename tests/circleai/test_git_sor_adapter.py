@@ -13,7 +13,6 @@ from circleai.git_sor import (
     MergeConflictDetected,
     RepoPlanBundle,
     SorCommitError,
-    legacy,
 )
 from circleai.models import (
     Actor,
@@ -26,6 +25,7 @@ from circleai.models import (
 )
 from circleai.models.factory import empty_repo_plan as factory_empty
 from circleai.models.plan import Pitch
+from sync_test_helpers import sor_commit_legacy, write_tree_legacy
 
 
 def _sample_bundle() -> RepoPlanBundle:
@@ -93,7 +93,7 @@ def test_write_load_roundtrip(temp_git_repo: Path) -> None:
     adapter = GitSorAdapter(temp_git_repo)
     bundle = _sample_bundle()
 
-    legacy.write_working_tree(adapter, bundle)
+    write_tree_legacy(temp_git_repo, bundle)
     reloaded = adapter.load()
 
     assert reloaded.plan == bundle.plan
@@ -119,8 +119,8 @@ def test_sor_commit_single_commit_under_circleai(temp_git_repo: Path) -> None:
     )
 
     bundle = _sample_bundle()
-    legacy.write_working_tree(adapter, bundle)
-    sha = legacy.sor_commit(adapter, action="init", revision=0)
+    write_tree_legacy(temp_git_repo, bundle)
+    sha = sor_commit_legacy(temp_git_repo, action="init", revision=0)
 
     after_count = int(
         subprocess.run(
@@ -158,8 +158,8 @@ def test_sor_commit_after_write_reload_equals(temp_git_repo: Path) -> None:
     _commit_readme(temp_git_repo)
     adapter = GitSorAdapter(temp_git_repo)
     bundle = _sample_bundle()
-    legacy.write_working_tree(adapter, bundle)
-    legacy.sor_commit(adapter, action="init", revision=0)
+    write_tree_legacy(temp_git_repo, bundle)
+    sor_commit_legacy(temp_git_repo, action="init", revision=0)
 
     reloaded = adapter.load()
     assert reloaded.plan == bundle.plan
@@ -171,7 +171,7 @@ def test_sor_commit_fails_when_nothing_to_commit(temp_git_repo: Path) -> None:
     _commit_readme(temp_git_repo)
     adapter = GitSorAdapter(temp_git_repo)
     with pytest.raises(SorCommitError):
-        legacy.sor_commit(adapter, action="noop", revision=0)
+        sor_commit_legacy(temp_git_repo, action="noop", revision=0)
 
 
 def test_merge_conflict_detection_and_load_refuses(temp_git_repo: Path) -> None:
@@ -209,7 +209,7 @@ def test_write_does_not_modify_product_files(temp_git_repo: Path) -> None:
     before = readme.read_text(encoding="utf-8")
 
     adapter = GitSorAdapter(temp_git_repo)
-    legacy.write_working_tree(adapter, _sample_bundle())
+    write_tree_legacy(temp_git_repo, _sample_bundle())
 
     assert readme.read_text(encoding="utf-8") == before
 
@@ -233,6 +233,6 @@ def test_decision_roundtrip_via_adapter(temp_git_repo: Path) -> None:
         },
     )
     adapter = GitSorAdapter(temp_git_repo)
-    legacy.write_working_tree(adapter, bundle)
+    write_tree_legacy(temp_git_repo, bundle)
     reloaded = adapter.load()
     assert reloaded.decisions["d1"] == bundle.decisions["d1"]

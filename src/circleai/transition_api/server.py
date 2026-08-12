@@ -8,6 +8,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from circleai import __version__
+from circleai.config import get_settings
 from circleai.logging import configure_logging, configure_otel, get_logger
 from circleai.transition_api.context import TransitionContext, create_context
 from circleai.transition_api.handlers import (
@@ -369,6 +370,15 @@ def main() -> None:
         raise SystemExit(0)
     configure_logging()
     configure_otel()
+    settings = get_settings()
+    if settings.database_url is None:
+        print(
+            "circleai-mcp: DATABASE_URL is required for the Postgres working store. "
+            "Copy .env.example to .env, run docker compose and alembic upgrade head, "
+            "and set DATABASE_URL in MCP env or CircleAI checkout .env.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
     get_logger(__name__).info("circleai_mcp_starting")
     get_server().run(transport="stdio")
 

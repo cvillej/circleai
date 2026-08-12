@@ -82,11 +82,11 @@ Orientation    → orient / WorkOrder priority
 Betting, Consent, Dispatch, Execution
 Knowledge, ProcessMemory, PlanIntegrity
 WorkspaceStore → PG working store hydrate/rehydrate
-GitSorAdapter  → .circleai/ load + verify (legacy write/commit: `fix_tree` recovery only)
+GitSorAdapter  → .circleai/ load + verify (read-only; host applies file_bundle)
 PostgresAdapter (optional) → issues / migration / projections / ops
 ```
 
-**Consistency root (agent-apply):** in-memory RepoPlan apply → return `file_bundle` → agent or CLI write + SOR commit → verify → bump revision (PlanIntegrity). Legacy MCP direct-write was removed in S11b; `write_working_tree` / `sor_commit` remain only on human `fix_tree`.
+**Consistency root (agent-apply):** in-memory RepoPlan apply → return `file_bundle` → agent or CLI write + SOR commit → verify → bump revision (PlanIntegrity). The MCP process never writes `.circleai/` directly; human `fix_tree` also returns `file_bundle`.
 
 ### Observability signal split
 
